@@ -1,4 +1,44 @@
-# Running on a Kindle
+# vncviewer
+
+A VNC client for jailbroken Kindle e-ink devices. Talks to a remote
+desktop over RFB, renders the framebuffer through a set of contrast
+modes, and pushes the result to the i.MX6 EPDC (electrophoretic
+display controller) directly via `/dev/fb0` ioctls — no full-screen
+flicker unless the app explicitly asks for a clean refresh.
+
+Tested on a Kindle Paperwhite 3 (PW3, 1072×1448 EPDC) by the author.
+
+## Source layout
+
+```
+vncviewer/
+├── main.cpp            Entry point: init, signal wiring, GTK main loop.
+│                       Trivial — just plumbing.
+├── app_state.h/.cpp    One global AppState struct (g_app) holding UI state,
+│                       VNC state, settings.
+├── config.h/.cpp       Read/write settings.cfg next to the binary; resolve
+│                       config path from /proc/self/exe.
+├── epdc.h/.cpp         i.MX6 EPDC direct hardware control: MXCFB_SEND_UPDATE
+│                       ioctls, waveform modes, throttler. Falls back to
+│                       `eips` if the ioctl fails.
+├── filters.h/.cpp      Contrast / dithering: Turbo 1-Bit, Atkinson,
+│                       Floyd-Steinberg, Bayer 4x4 / 8x8, Halftone, LUT
+│                       curves.
+├── vnc_client.h/.cpp   libvncclient glue: rfbGetClient + rfbInitClient,
+│                       the 16 ms tick, full-frame refresh, graceful
+│                       cleanup.
+├── ui_renderer.h/.cpp  GTK + Cairo touch UI: floating button, settings
+│                       menu modal, expose pipeline, drag handler.
+├── kual/
+│   ├── config.xml      KUAL extension metadata
+│   └── menu.json       KUAL menu entry
+└── Makefile            APP_NAME, SRC, PKGS, then include ../Makefile.kindle.inc
+```
+
+Each header has a comment listing what it owns and which others it
+depends on.
+
+## Running on a Kindle
 
 The binary is dynamically linked against libraries that are part of the
 Kindle firmware:
