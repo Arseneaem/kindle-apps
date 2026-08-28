@@ -7,6 +7,10 @@
 */hello-world-*
 vncviewer.zip
 
+# Per-app runtime artifacts (e.g. vncviewer/settings.cfg on-device)
+*/settings.cfg
+settings.cfg
+
 # Per-app dist output
 dist/
 

@@ -9,6 +9,23 @@ Currently shipping:
 - [`vncviewer/`](vncviewer/) — VNC viewer with E-ink hardware acceleration.
 - [`hello-world/`](hello-world/) — minimal cross-compile smoke test (no external libs).
 
+## Supported hardware
+
+The apps in this repository have only been **physically tested on a
+Kindle Paperwhite 3 (PW3)** by the author. PW3 has the i.MX6 EPDC and
+reports a framebuffer of 1072×1448 in the default rotation.
+
+Other Kindle models in the `kindlepw2` cross-target family (PW2, PW3)
+should work identically — they share the same SoC and EPDC driver. The
+toolchain *can* also produce binaries for older targets (`kindle`,
+`kindle5`, `kindlehf`), but **they are not part of my daily use and have
+not been smoke-tested on real hardware**. If you try one of those, expect
+to do a bit of EPDC / waveform tuning.
+
+If you have a different Kindle and the apps work (or don't), please open
+an issue — keeping a list of confirmed-working devices makes the project
+more useful.
+
 ## Layout
 
 ```
@@ -193,4 +210,11 @@ find . -type f -name '*.pc' -exec sed -i "s|<old-absolute-path>|<new-absolute-pa
 
 ## License
 
-This project is a build harness. The actual application code (e.g. `vncviewer/main.cpp`) follows whatever license its author chose. The prebuilt koxtoolchain binaries are © KOReader contributors, distributed under their own terms.
+Application code (`vncviewer/`, build tooling) is released under the
+**GNU General Public License v3 or later**. See [`LICENSE`](LICENSE) for
+the SPDX header and full terms. See [`AUTHORS.md`](AUTHORS.md) for the
+list of contributors.
+
+Prebuilt koxtoolchain binaries are © KOReader contributors, distributed
+under their own terms. The `kindle-sdk/` submodule is © its upstream
+authors and follows whatever license they ship.

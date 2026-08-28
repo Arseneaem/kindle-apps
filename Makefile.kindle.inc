@@ -121,8 +121,13 @@ OBJ           := $(addprefix $(APP_DIR)/,$(SRC:.cpp=.o))
 APP_BIN       := $(APP_DIR)/$(TARGET)
 
 # --- Phony targets common to every app --------------------------------------
-.PHONY: all install info clean help \
-        download-toolchain setup-sdk setup-all-sdks all-targets
+.PHONY: all install info clean help all-targets
+
+# Toolchain / SDK targets (download-toolchain, setup-sdk, setup-all-sdks)
+# live in tools/Makefile.toolchain.inc and are exposed by the top-level
+# Makefile. Per-app Makefiles can still get them by `make -C <app>
+# download-toolchain` via the same .inc re-included, but the canonical
+# invocation is from the repo root.
 
 # --- Build rules ------------------------------------------------------------
 # Default goal for a per-app Makefile is the app's binary.
@@ -158,46 +163,6 @@ clean:
 
 # --- Toolchain / SDK plumbing (shared across apps) -------------------------
 
-# Download the prebuilt koxtoolchain tarball for the current KINDLE_TARGET.
-# Tarballs from koreader/koxtoolchain are rooted at `x-tools/`, and inside
-# the outermost arm-<target>/ is a nested arm-<target>/ with the actual
-# cross toolchain (bin/, sysroot/, lib/, libexec/, include/, debug-root/)
-# plus a sibling bin/include/lib/share for host-headers. After stripping
-# the `x-tools/` prefix, the layout is:
-#   .toolchains/<target>/arm-<target>/{bin, include, lib, share}     (host)
-#   .toolchains/<target>/arm-<target>/arm-<target>/{bin, sysroot, ...} (target)
-# gen-sdk.sh expects: tc_dir/<tc_target>/sysroot — i.e. it computes
-#   sysroot = .toolchains/<t>/arm-<t>/arm-<t>/sysroot
-# matching the target's actual location. We pass the OUTER arm-<target>/
-# as tc_dir in setup-kindle-sdk.sh.
-download-toolchain:
-	@mkdir -p $(TOOLCHAINS_DIR)
-	@echo "==> Downloading $(KINDLE_TARGET) toolchain (release $(KOXTOOLCHAIN_RELEASE))"
-	@cd $(TOOLCHAINS_DIR) && \
-	  wget -q --show-progress -O $(KINDLE_TARGET).tar.zst \
-	    $(KOXTOOLCHAIN_BASE)/$(KINDLE_TARGET).tar.zst
-	@echo "==> Extracting (stripping the x-tools/ prefix)..."
-	@cd $(TOOLCHAINS_DIR) && \
-	  mkdir -p $(KINDLE_TARGET) && \
-	  tar --zstd -xf $(KINDLE_TARGET).tar.zst --strip-components=1 -C $(KINDLE_TARGET) && \
-	  rm $(KINDLE_TARGET).tar.zst
-	@echo "==> Extracted to $(TOOLCHAINS_DIR)/$(KINDLE_TARGET)/arm-$(KINDLE_TARGET)-linux-gnueabi/."
-
-# Install the Kindle SDK into the local toolchain's sysroot. Wraps the
-# upstream kindle-sdk/gen-sdk.sh with the local toolchain path, so the
-# upstream script stays untouched and pull-friendly.
-SETUP_SDK := $(PROJECT_ROOT)/tools/setup-kindle-sdk.sh
-
-setup-sdk:
-	@if [ ! -x "$(SETUP_SDK)" ]; then \
-	  echo "[!] $(SETUP_SDK) missing — re-clone the repo or chmod +x it."; exit 1; \
-	fi
-	@if [ ! -d "$(TOOLCHAINS_DIR)/$(KINDLE_TARGET)" ]; then \
-	  echo "[!] No toolchain for $(KINDLE_TARGET). Run: make download-toolchain KINDLE_TARGET=$(KINDLE_TARGET)"; exit 1; \
-	fi
-	@echo "==> Installing Kindle SDK for $(KINDLE_TARGET) into $(TOOLCHAINS_DIR)/$(KINDLE_TARGET)"
-	$(SETUP_SDK) $(KINDLE_TARGET)
-
 # Recursive helpers — re-invoke with the per-target KINDLE_TARGET set.
 # These are meant to be called from the repo root, but also work in per-app dirs.
 all-targets:
@@ -205,16 +170,6 @@ all-targets:
 	  if [ -d "$(TOOLCHAINS_DIR)/$$t" ]; then \
 	    echo "==> Building $$t"; \
 	    $(MAKE) -C $(APP_DIR) KINDLE_TARGET=$$t || exit 1; \
-	  else \
-	    echo "==> Skipping $$t (no toolchain in $(TOOLCHAINS_DIR))"; \
-	  fi; \
-	done
-
-setup-all-sdks:
-	@for t in $(ALL_KINDLE_TARGETS); do \
-	  if [ -d "$(TOOLCHAINS_DIR)/$$t" ]; then \
-	    echo "==> Installing SDK for $$t"; \
-	    $(MAKE) -C $(APP_DIR) KINDLE_TARGET=$$t setup-sdk || exit 1; \
 	  else \
 	    echo "==> Skipping $$t (no toolchain in $(TOOLCHAINS_DIR))"; \
 	  fi; \
@@ -232,7 +187,5 @@ help:
 	@echo "  make info                     Show ELF header & dependencies"
 	@echo "  make clean                    Remove build artifacts"
 	@echo ""
-	@echo "Toolchain / SDK (shared):"
-	@echo "  make download-toolchain [KINDLE_TARGET=<t>]  Download prebuilt toolchain"
-	@echo "  make setup-sdk         [KINDLE_TARGET=<t>]  Install Kindle SDK into sysroot"
-	@echo "  make setup-all-sdks                           Install SDK for every downloaded target"
+	@echo "Toolchain / SDK targets live in the top-level Makefile. Run from the"
+	@echo "repo root: 'make help' lists them."
