@@ -45,8 +45,17 @@ more useful.
 └── <app>/                       ← one folder per app
     ├── main.cpp
     ├── Makefile                 ← 3 lines: APP_NAME, SRC, optional PKGS, then include ../Makefile.kindle.inc
+    ├── README.md                ← per-app on-device notes (NEEDED libs, launch args)
     └── <app>-<target>           (build output)
 ```
+
+Each app's `README.md` covers the runtime side: which firmware
+libraries the binary expects, how to launch it on the device, and any
+app-specific arguments. The root README is about building the project;
+the per-app READMEs are about running the resulting binary.
+
+- [`vncviewer/README.md`](vncviewer/README.md) — VNC client: dynamic-linked deps + `vncviewer-kindlepw2 [host] [port] [password]`.
+- [`hello-world/README.md`](hello-world/README.md) — minimal smoke test: dynamic-linked deps + `hello-world-kindlepw2 [name]`.
 
 ## Toolchain & SDK overview
 
