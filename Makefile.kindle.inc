@@ -65,9 +65,16 @@ CXXFLAGS     := $(ARCH_FLAGS) $(OPT_FLAGS) $(WARN_FLAGS) -std=c++14 $(EXTRA_CFLA
 LDFLAGS      := $(ARCH_FLAGS) $(EXTRA_LDFLAGS)
 
 # --- Sanity check ------------------------------------------------------------
-ifeq (,$(wildcard $(PREFIX)g++))
-  $(error Toolchain not found for target '$(KINDLE_TARGET)'. \
-    Run: make download-toolchain KINDLE_TARGET=$(KINDLE_TARGET))
+# Only enforce for goals that actually need a working toolchain. Goals like
+# `download-toolchain` / `setup-sdk` / `setup-all-sdks` / `help` must work
+# before the toolchain exists — sanity-checking them upfront would prevent
+# us from downloading the toolchain in the first place.
+NEED_TC_GOALS := all install info clean $(APP_BIN)
+ifneq ($(filter $(NEED_TC_GOALS),$(MAKECMDGOALS)),)
+  ifeq (,$(wildcard $(PREFIX)g++))
+    $(error Toolchain not found for target '$(KINDLE_TARGET)'. \
+      Run: make download-toolchain KINDLE_TARGET=$(KINDLE_TARGET))
+  endif
 endif
 
 # --- pkg-config environment --------------------------------------------------
