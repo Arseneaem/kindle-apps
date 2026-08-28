@@ -22,14 +22,16 @@
 # directory and appending its name here.
 APPS := hello-world vncviewer
 
+.PHONY: all $(APPS) clean all-targets help
+
+# `make` with no arg builds every app. This MUST be defined before the
+# toolchain include — otherwise make picks download-toolchain (the first
+# target in tools/Makefile.toolchain.inc) as the default goal.
+all: $(APPS)
+
 # Toolchain / SDK plumbing — defined in tools/Makefile.toolchain.inc,
 # works directly here (no `make -C` hop into a per-app dir).
 include tools/Makefile.toolchain.inc
-
-.PHONY: all $(APPS) clean all-targets help
-
-# `make` with no arg builds every app.
-all: $(APPS)
 
 # Per-app targets — re-invoke the sub-Makefile.
 $(APPS):

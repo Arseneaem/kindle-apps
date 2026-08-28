@@ -120,8 +120,18 @@ TARGET        := $(APP_NAME)-$(KINDLE_TARGET)
 OBJ           := $(addprefix $(APP_DIR)/,$(SRC:.cpp=.o))
 APP_BIN       := $(APP_DIR)/$(TARGET)
 
+# --- KUAL packaging (optional) ----------------------------------------------
+# If a `kual/` directory exists next to the app sources, we treat it as the
+# KUAL extension payload (config.xml + menu.json + binary). Override
+# KUAL_DIR in the app's Makefile to point elsewhere, or BUILD_KUAL=0 to
+# skip packaging entirely.
+KUAL_DIR    ?= $(APP_DIR)/kual
+BUILD_KUAL  ?= 1
+KUAL_OUT    := $(APP_DIR)/dist/$(APP_NAME)
+KUAL_ZIP    := $(APP_DIR)/dist/$(APP_NAME)-$(KINDLE_TARGET).zip
+
 # --- Phony targets common to every app --------------------------------------
-.PHONY: all install info clean help all-targets
+.PHONY: all install info clean help all-targets kual
 
 # Toolchain / SDK targets (download-toolchain, setup-sdk, setup-all-sdks)
 # live in tools/Makefile.toolchain.inc and are exposed by the top-level
@@ -144,9 +154,39 @@ $(APP_BIN): $(OBJ)
 	$(STRIP) $@
 
 # --- Install binary to repo-root dist/ --------------------------------------
-install: $(APP_BIN)
+# By default, also build a KUAL .zip if $(KUAL_DIR) exists. Skip with
+# `make install BUILD_KUAL=0`.
+install: $(APP_BIN) kual
 	@mkdir -p $(PROJECT_ROOT)/dist/$(APP_NAME)
 	@cp $(APP_BIN) $(PROJECT_ROOT)/dist/$(APP_NAME)/
+
+# --- KUAL package build -----------------------------------------------------
+# Layout of the produced .zip (matches KUAL's expected `extensions/vncviewer/`
+# directory on the Kindle):
+#   vncviewer-kindlepw2.zip
+#   └─ vncviewer/
+#      ├─ config.xml
+#      ├─ menu.json
+#      └─ vncviewer-kindlepw2
+#
+# The user copies the unzipped folder into `extensions/` on the Kindle.
+kual: $(APP_BIN)
+	@if [ "$(BUILD_KUAL)" != "1" ] && [ "$(BUILD_KUAL)" != "true" ]; then \
+	  echo "==> BUILD_KUAL=$(BUILD_KUAL), skipping KUAL packaging"; \
+	  exit 0; \
+	fi
+	@if [ ! -d "$(KUAL_DIR)" ]; then \
+	  echo "==> No KUAL payload at $(KUAL_DIR), skipping (set KUAL_DIR=... to override)"; \
+	  exit 0; \
+	fi
+	@echo "==> Packaging KUAL extension into $(KUAL_ZIP)"
+	@rm -rf $(KUAL_OUT)
+	@mkdir -p $(KUAL_OUT)
+	@cp $(KUAL_DIR)/* $(KUAL_OUT)/
+	@cp $(APP_BIN) $(KUAL_OUT)/
+	@rm -f $(KUAL_ZIP)
+	@cd $(KUAL_OUT) && zip -qr $(KUAL_ZIP) .
+	@echo "==> Built $(KUAL_ZIP)"
 
 # --- Inspect built binary ---------------------------------------------------
 info: $(APP_BIN)
@@ -160,6 +200,7 @@ info: $(APP_BIN)
 # --- Per-app clean (does not touch the toolchain or the SDK) ---------------
 clean:
 	rm -f $(APP_BIN) $(OBJ) $(APP_DIR)/$(APP_NAME)-* 2>/dev/null
+	rm -rf $(APP_DIR)/dist 2>/dev/null
 
 # --- Toolchain / SDK plumbing (shared across apps) -------------------------
 
@@ -184,6 +225,7 @@ help:
 	@echo "  make KINDLE_TARGET=<t>        Build for target <t>: $(ALL_KINDLE_TARGETS)"
 	@echo "  make all-targets              Build for every downloaded target"
 	@echo "  make install                  Copy binary to \$$(PROJECT_ROOT)/dist/$(APP_NAME)/"
+	@echo "  make kual                     Build KUAL .zip in vncviewer/dist/ (set BUILD_KUAL=0 to skip)"
 	@echo "  make info                     Show ELF header & dependencies"
 	@echo "  make clean                    Remove build artifacts"
 	@echo ""

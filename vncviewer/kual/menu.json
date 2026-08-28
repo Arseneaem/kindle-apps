@@ -1,0 +1,9 @@
+{
+	"items": [
+		{
+			"name": "vncviewer",
+			"priority": 1,
+			"action": "./vncviewer-kindlepw2 192.168.1.100 5900"
+		}
+	]
+}

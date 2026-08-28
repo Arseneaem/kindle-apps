@@ -189,6 +189,60 @@ The binary uses dynamic linking against libraries that are part of the Kindle fi
 | `kindlehf`  | Anything on FW ≥ 5.16.3      | newer   | yes | yes | Hard-float ABI (`-mfloat-abi=hard`). |
 | `kindlepw2` | PW2 and newer on FW < 5.16.3 | 2.19    | yes | yes | **Default.** Soft-float ABI, best-tested. |
 
+## Packaging as a KUAL extension
+
+[Kindle Unified Application Launcher](https://www.mobileread.com/forums/showthread.php?t=225030) (KUAL) is the de-facto home for Kindle hacks. Each app lives under `extensions/<name>/` on the Kindle and ships as a `.zip` containing `config.xml`, `menu.json`, and the binary.
+
+If an app folder has a `kual/` subdirectory, the shared `Makefile.kindle.inc` will auto-package it:
+
+```
+vncviewer/
+├── main.cpp
+├── Makefile
+├── kual/             ← KUAL payload
+│   ├── config.xml
+│   └── menu.json
+└── dist/             ← generated
+    ├── vncviewer/    ← staged KUAL folder
+    │   ├── config.xml
+    │   ├── menu.json
+    │   └── vncviewer-kindlepw2
+    └── vncviewer-kindlepw2.zip
+```
+
+`config.xml` and `menu.json` are byte-for-byte the files KUAL expects — see the [KUAL documentation](https://www.mobileread.com/forums/showthread.php?t=225030) for the full schema. `menu.json` is the dynamic, JSON-based menu introduced in modern KUAL.
+
+To build just the package:
+
+```sh
+cd vncviewer
+make kual
+# → dist/vncviewer-kindlepw2.zip
+```
+
+Or as part of the usual install step:
+
+```sh
+make install          # builds the binary + the KUAL .zip into ./dist/
+```
+
+Skip the package with `BUILD_KUAL=0`:
+
+```sh
+make install BUILD_KUAL=0
+# or
+make kual BUILD_KUAL=0
+```
+
+To override where the KUAL payload lives (e.g. if you want to share one
+between multiple apps), set `KUAL_DIR` in the app's Makefile:
+
+```makefile
+KUAL_DIR := ../shared/kual-payload
+```
+
+To install on the Kindle, copy the contents of `dist/vncviewer/` (i.e. the unzipped folder) into `/mnt/us/extensions/` on the device. KUAL picks it up after a rescan.
+
 ## Troubleshooting
 
 **`error: toolchain not found for target 'X'`** — run `make download-toolchain KINDLE_TARGET=X` first.
