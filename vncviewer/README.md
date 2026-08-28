@@ -8,35 +8,31 @@ flicker unless the app explicitly asks for a clean refresh.
 
 Tested on a Kindle Paperwhite 3 (PW3, 1072×1448 EPDC) by the author.
 
-## Source layout
+## Layout
 
 ```
 vncviewer/
-├── main.cpp            Entry point: init, signal wiring, GTK main loop.
-│                       Trivial — just plumbing.
-├── app_state.h/.cpp    One global AppState struct (g_app) holding UI state,
-│                       VNC state, settings.
-├── config.h/.cpp       Read/write settings.cfg next to the binary; resolve
-│                       config path from /proc/self/exe.
-├── epdc.h/.cpp         i.MX6 EPDC direct hardware control: MXCFB_SEND_UPDATE
-│                       ioctls, waveform modes, throttler. Falls back to
-│                       `eips` if the ioctl fails.
-├── filters.h/.cpp      Contrast / dithering: Turbo 1-Bit, Atkinson,
-│                       Floyd-Steinberg, Bayer 4x4 / 8x8, Halftone, LUT
-│                       curves.
-├── vnc_client.h/.cpp   libvncclient glue: rfbGetClient + rfbInitClient,
-│                       the 16 ms tick, full-frame refresh, graceful
-│                       cleanup.
-├── ui_renderer.h/.cpp  GTK + Cairo touch UI: floating button, settings
-│                       menu modal, expose pipeline, drag handler.
-├── kual/
-│   ├── config.xml      KUAL extension metadata
-│   └── menu.json       KUAL menu entry
-└── Makefile            APP_NAME, SRC, PKGS, then include ../Makefile.kindle.inc
+├── main.cpp                ← entry point: init, signal wiring, GTK main loop
+├── app_state.h             ← global AppState struct (g_app) declaration
+├── app_state.cpp           ← g_app definition
+├── config.h                ← settings.cfg API
+├── config.cpp              ← settings.cfg load/save + path resolution
+├── epdc.h                  ← i.MX6 EPDC API
+├── epdc.cpp                ← MXCFB_SEND_UPDATE ioctl + waveform throttler
+├── filters.h               ← contrast / dithering API
+├── filters.cpp             ← Turbo 1-Bit, Atkinson, Floyd-Steinberg, Bayer, Halftone, LUT
+├── vnc_client.h            ← libvncclient glue API
+├── vnc_client.cpp          ← rfbGetClient + tick + graceful cleanup
+├── ui_renderer.h           ← GTK / Cairo UI API
+├── ui_renderer.cpp         ← floating button, settings menu, expose, drag
+├── kual/                   ← KUAL extension payload
+│   ├── config.xml
+│   └── menu.json
+└── Makefile                ← APP_NAME, SRC, PKGS, then include ../Makefile.kindle.inc
 ```
 
 Each header has a comment listing what it owns and which others it
-depends on.
+depends on. `main.cpp` is intentionally tiny — just the entry point.
 
 ## Running on a Kindle
 
