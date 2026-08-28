@@ -37,12 +37,14 @@ PROJECT_ROOT  := $(KINDLE_INC_DIR)
 TOOLCHAINS_DIR ?= $(PROJECT_ROOT)/.toolchains
 
 # --- Toolchain layout --------------------------------------------------------
-# After extracting <target>.tar.zst you get:
-#   .toolchains/<target>/arm-<target>-linux-gnueabi/...
+# After extracting <target>.tar.zst (with --strip-components=1 to drop the
+# upstream 'x-tools/' prefix), you get:
+#   .toolchains/<target>/arm-<target>-linux-gnueabi/bin/<target-triple>-g++
+#   .toolchains/<target>/arm-<target>-linux-gnueabi/sysroot/...
 # The directory name is exactly the koxtoolchain tarball stem.
 TC_DIR       := $(TOOLCHAINS_DIR)/$(KINDLE_TARGET)
 TC_BIN_DIR   := $(TC_DIR)/arm-$(KINDLE_TARGET)-linux-gnueabi
-SYSROOT      := $(TC_BIN_DIR)/arm-$(KINDLE_TARGET)-linux-gnueabi/sysroot
+SYSROOT      := $(TC_BIN_DIR)/sysroot
 PREFIX       := $(TC_BIN_DIR)/bin/arm-$(KINDLE_TARGET)-linux-gnueabi-
 
 CC           := $(PREFIX)gcc

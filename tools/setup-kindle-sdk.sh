@@ -51,17 +51,19 @@ case "$PLATFORM" in
 esac
 
 TOOLCHAIN_DIR="${KINDLE_TOOLCHAIN_DIR:-$REPO_ROOT/.toolchains/$PLATFORM}"
-TOOLCHAIN_PATH="$TOOLCHAIN_DIR/$TC_TARGET"
 
-if [[ ! -d "$TOOLCHAIN_PATH" ]]; then
-    echo "[!] Toolchain not found at $TOOLCHAIN_PATH" >&2
+# gen-sdk.sh expects: tc_dir contains arm-<target>/sysroot/. Our layout
+# already matches that (.toolchains/<platform>/arm-<target>/sysroot/),
+# so the path we pass as the 2nd arg is just TOOLCHAIN_DIR.
+if [[ ! -d "$TOOLCHAIN_DIR/arm-$TC_TARGET/sysroot" ]]; then
+    echo "[!] Toolchain sysroot not found at $TOOLCHAIN_DIR/arm-$TC_TARGET/sysroot" >&2
     echo "    Run: make download-toolchain KINDLE_TARGET=$PLATFORM" >&2
     exit 1
 fi
 
 # gen-sdk.sh accepts the toolchain dir as its 2nd positional arg and uses
 # it directly (no $HOME/x-tools fallback). See kindle-sdk/gen-sdk.sh:254.
-echo "[*] Toolchain: $TOOLCHAIN_PATH"
+echo "[*] Toolchain: $TOOLCHAIN_DIR"
 echo "[*] SDK:       $GEN_SDK"
 echo
-exec "$GEN_SDK" "$PLATFORM" "$TOOLCHAIN_PATH"
+exec "$GEN_SDK" "$PLATFORM" "$TOOLCHAIN_DIR"
