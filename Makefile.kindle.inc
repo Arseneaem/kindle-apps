@@ -39,13 +39,14 @@ TOOLCHAINS_DIR ?= $(PROJECT_ROOT)/.toolchains
 # --- Toolchain layout --------------------------------------------------------
 # After extracting <target>.tar.zst (with --strip-components=1 to drop the
 # upstream 'x-tools/' prefix), you get:
-#   .toolchains/<target>/arm-<target>-linux-gnueabi/bin/<target-triple>-g++
-#   .toolchains/<target>/arm-<target>-linux-gnueabi/sysroot/...
-# The directory name is exactly the koxtoolchain tarball stem.
+#   .toolchains/<target>/arm-<target>-linux-gnueabi/{bin,include,lib,share}        (host)
+#   .toolchains/<target>/arm-<target>-linux-gnueabi/arm-<target>-linux-gnueabi/{bin,sysroot,...}  (target)
+# SYSROOT and PREFIX reach into the inner arm-<target>/; the outer wrapper
+# keeps host-headers around for gen-sdk.sh's KindleTool build.
 TC_DIR       := $(TOOLCHAINS_DIR)/$(KINDLE_TARGET)
 TC_BIN_DIR   := $(TC_DIR)/arm-$(KINDLE_TARGET)-linux-gnueabi
-SYSROOT      := $(TC_BIN_DIR)/sysroot
-PREFIX       := $(TC_BIN_DIR)/bin/arm-$(KINDLE_TARGET)-linux-gnueabi-
+SYSROOT      := $(TC_BIN_DIR)/arm-$(KINDLE_TARGET)-linux-gnueabi/sysroot
+PREFIX       := $(TC_BIN_DIR)/arm-$(KINDLE_TARGET)-linux-gnueabi/bin/arm-$(KINDLE_TARGET)-linux-gnueabi-
 
 CC           := $(PREFIX)gcc
 CXX          := $(PREFIX)g++
@@ -148,23 +149,27 @@ clean:
 # --- Toolchain / SDK plumbing (shared across apps) -------------------------
 
 # Download the prebuilt koxtoolchain tarball for the current KINDLE_TARGET.
-# Tarballs from koreader/koxtoolchain have the structure
-#   x-tools/arm-<target>/arm-<target>/{bin, sysroot, lib, ...}
-#   x-tools/arm-<target>/{bin, include, lib, share}     (host-headers)
-# We strip two components so the result is just
-#   .toolchains/<target>/arm-<target>/{bin, sysroot, ...}
-# matching what gen-sdk.sh expects (it computes sysroot = $tc_dir/$tc_target/sysroot).
-# The host-headers wrapper is dropped — we only build cross code, never host tools.
+# Tarballs from koreader/koxtoolchain are rooted at `x-tools/`, and inside
+# the outermost arm-<target>/ is a nested arm-<target>/ with the actual
+# cross toolchain (bin/, sysroot/, lib/, libexec/, include/, debug-root/)
+# plus a sibling bin/include/lib/share for host-headers. After stripping
+# the `x-tools/` prefix, the layout is:
+#   .toolchains/<target>/arm-<target>/{bin, include, lib, share}     (host)
+#   .toolchains/<target>/arm-<target>/arm-<target>/{bin, sysroot, ...} (target)
+# gen-sdk.sh expects: tc_dir/<tc_target>/sysroot — i.e. it computes
+#   sysroot = .toolchains/<t>/arm-<t>/arm-<t>/sysroot
+# matching the target's actual location. We pass the OUTER arm-<target>/
+# as tc_dir in setup-kindle-sdk.sh.
 download-toolchain:
 	@mkdir -p $(TOOLCHAINS_DIR)
 	@echo "==> Downloading $(KINDLE_TARGET) toolchain (release $(KOXTOOLCHAIN_RELEASE))"
 	@cd $(TOOLCHAINS_DIR) && \
 	  wget -q --show-progress -O $(KINDLE_TARGET).tar.zst \
 	    $(KOXTOOLCHAIN_BASE)/$(KINDLE_TARGET).tar.zst
-	@echo "==> Extracting (stripping x-tools/ and the outer arm-<target>/)..."
+	@echo "==> Extracting (stripping the x-tools/ prefix)..."
 	@cd $(TOOLCHAINS_DIR) && \
 	  mkdir -p $(KINDLE_TARGET) && \
-	  tar --zstd -xf $(KINDLE_TARGET).tar.zst --strip-components=2 -C $(KINDLE_TARGET) && \
+	  tar --zstd -xf $(KINDLE_TARGET).tar.zst --strip-components=1 -C $(KINDLE_TARGET) && \
 	  rm $(KINDLE_TARGET).tar.zst
 	@echo "==> Extracted to $(TOOLCHAINS_DIR)/$(KINDLE_TARGET)/arm-$(KINDLE_TARGET)-linux-gnueabi/."
 

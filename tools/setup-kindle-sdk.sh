@@ -51,19 +51,27 @@ case "$PLATFORM" in
 esac
 
 TOOLCHAIN_DIR="${KINDLE_TOOLCHAIN_DIR:-$REPO_ROOT/.toolchains/$PLATFORM}"
+# koxtoolchain tarballs have an OUTER arm-<target>/ wrapper that holds
+# host-headers (used by gen-sdk.sh to build KindleTool). The TARGET
+# toolchain (with sysroot) lives one level deeper:
+#   .toolchains/<t>/arm-<t>/            (host: bin/, include/, lib/, share/)
+#   .toolchains/<t>/arm-<t>/arm-<t>/    (target: bin/, sysroot/, lib/, ...)
+# gen-sdk.sh computes sysroot = tc_dir/<tc_target>/sysroot (gen-sdk.sh:18),
+# so to land on the real target sysroot we pass the OUTER arm-<target>/
+# as tc_dir, and tc_target = arm-<target>-linux-gnueabi.
+KOX_OUTER_DIR="$TOOLCHAIN_DIR/$TC_TARGET"
+KOX_INNER_DIR="$KOX_OUTER_DIR/$TC_TARGET"
 
-# gen-sdk.sh expects: tc_dir contains $tc_target/sysroot/. Our layout
-# already matches that (.toolchains/<platform>/<tc_target>/sysroot/),
-# so the path we pass as the 2nd arg is just TOOLCHAIN_DIR.
-if [[ ! -d "$TOOLCHAIN_DIR/$TC_TARGET/sysroot" ]]; then
-    echo "[!] Toolchain sysroot not found at $TOOLCHAIN_DIR/$TC_TARGET/sysroot" >&2
+if [[ ! -d "$KOX_INNER_DIR/sysroot" ]]; then
+    echo "[!] Target sysroot not found at $KOX_INNER_DIR/sysroot" >&2
     echo "    Run: make download-toolchain KINDLE_TARGET=$PLATFORM" >&2
     exit 1
 fi
 
 # gen-sdk.sh accepts the toolchain dir as its 2nd positional arg and uses
 # it directly (no $HOME/x-tools fallback). See kindle-sdk/gen-sdk.sh:254.
-echo "[*] Toolchain: $TOOLCHAIN_DIR"
-echo "[*] SDK:       $GEN_SDK"
+echo "[*] Toolchain root: $KOX_OUTER_DIR"
+echo "[*] Target sysroot: $KOX_INNER_DIR/sysroot"
+echo "[*] SDK:            $GEN_SDK"
 echo
-exec "$GEN_SDK" "$PLATFORM" "$TOOLCHAIN_DIR"
+exec "$GEN_SDK" "$PLATFORM" "$KOX_OUTER_DIR"
