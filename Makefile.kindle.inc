@@ -148,20 +148,25 @@ clean:
 # --- Toolchain / SDK plumbing (shared across apps) -------------------------
 
 # Download the prebuilt koxtoolchain tarball for the current KINDLE_TARGET.
-# Tarballs from koreader/koxtoolchain are rooted at `x-tools/`, so we
-# strip that prefix to land at $(TOOLCHAINS_DIR)/$(KINDLE_TARGET)/...
+# Tarballs from koreader/koxtoolchain have the structure
+#   x-tools/arm-<target>/arm-<target>/{bin, sysroot, lib, ...}
+#   x-tools/arm-<target>/{bin, include, lib, share}     (host-headers)
+# We strip two components so the result is just
+#   .toolchains/<target>/arm-<target>/{bin, sysroot, ...}
+# matching what gen-sdk.sh expects (it computes sysroot = $tc_dir/$tc_target/sysroot).
+# The host-headers wrapper is dropped — we only build cross code, never host tools.
 download-toolchain:
 	@mkdir -p $(TOOLCHAINS_DIR)
 	@echo "==> Downloading $(KINDLE_TARGET) toolchain (release $(KOXTOOLCHAIN_RELEASE))"
 	@cd $(TOOLCHAINS_DIR) && \
 	  wget -q --show-progress -O $(KINDLE_TARGET).tar.zst \
 	    $(KOXTOOLCHAIN_BASE)/$(KINDLE_TARGET).tar.zst
-	@echo "==> Extracting (stripping the x-tools/ prefix)..."
+	@echo "==> Extracting (stripping x-tools/ and the outer arm-<target>/)..."
 	@cd $(TOOLCHAINS_DIR) && \
 	  mkdir -p $(KINDLE_TARGET) && \
-	  tar --zstd -xf $(KINDLE_TARGET).tar.zst --strip-components=1 -C $(KINDLE_TARGET) && \
+	  tar --zstd -xf $(KINDLE_TARGET).tar.zst --strip-components=2 -C $(KINDLE_TARGET) && \
 	  rm $(KINDLE_TARGET).tar.zst
-	@echo "==> Extracted to $(TOOLCHAINS_DIR)/$(KINDLE_TARGET)."
+	@echo "==> Extracted to $(TOOLCHAINS_DIR)/$(KINDLE_TARGET)/arm-$(KINDLE_TARGET)-linux-gnueabi/."
 
 # Install the Kindle SDK into the local toolchain's sysroot. Wraps the
 # upstream kindle-sdk/gen-sdk.sh with the local toolchain path, so the
