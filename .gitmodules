@@ -1,0 +1,3 @@
+[submodule "kindle-sdk"]
+	path = kindle-sdk
+	url = https://github.com/KindleModding/kindle-sdk.git

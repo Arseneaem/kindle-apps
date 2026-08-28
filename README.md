@@ -1,0 +1,196 @@
+# Kindle Apps — cross-compiled for jailbroken Kindles
+
+Repository for native Kindle applications (target: ARM EABI5, glibc 2.19+).
+
+This project follows the [KindleModding GTK tutorial — Prerequisites](https://kindlemodding.org/kindle-dev/gtk-tutorial/prerequisites.html) workflow, but uses **prebuilt koxtoolchain releases** instead of building the toolchain from source — saves ~30 min per target and produces identical binaries.
+
+Currently shipping:
+
+- [`vncviewer/`](vncviewer/) — VNC viewer with E-ink hardware acceleration.
+- [`hello-world/`](hello-world/) — minimal cross-compile smoke test (no external libs).
+
+## Layout
+
+```
+.
+├── README.md                    ← you are here
+├── Makefile                     ← top-level: `make`, `make <app>`, `make all-targets`, …
+├── Makefile.kindle.inc          ← shared cross-compile rules (included by every app)
+├── .toolchains/                 ← one prebuilt toolchain per Kindle target
+│   ├── kindle/                  (Kindle 2 / DX / DXg / 3)
+│   ├── kindle5/                 (Kindle 4 / Touch / PW1)
+│   ├── kindlehf/                (any Kindle on FW >= 5.16.3)
+│   └── kindlepw2/               (PW2 / PW3 / … on FW < 5.16.3)
+├── kindle-sdk/                  ← Kindle SDK submodule (upstream, unmodified)
+├── tools/
+│   ├── setup-kindle-sdk.sh      ← wrapper around gen-sdk.sh — injects local toolchain path
+│   └── build-libvncclient.mk    ← fragment apps include when they need libvncclient.a
+└── <app>/                       ← one folder per app
+    ├── main.cpp
+    ├── Makefile                 ← 3 lines: APP_NAME, SRC, optional PKGS, then include ../Makefile.kindle.inc
+    └── <app>-<target>           (build output)
+```
+
+## Toolchain & SDK overview
+
+Each Kindle generation needs **two** pieces to build a binary that runs on it:
+
+1. **A cross-toolchain** (`arm-<target>-linux-gnueabi-g++`) — bundled as prebuilt tarballs from [koreader/koxtoolchain](https://github.com/koreader/koxtoolchain/releases).
+2. **The Kindle SDK sysroot** — extracted from the device's official firmware image. Provides headers (`gtk+-2.0`, X11, glib, …) and a matching glibc so the linker produces binaries compatible with the Kindle's userspace.
+
+The prebuilt toolchain ships only the compiler/binutils/glibc-headers. The GTK/X11 headers come from `kindle-sdk` (a git submodule) and must be installed **once per target** by mounting the Kindle firmware image.
+
+`kindle-sdk/` is pulled from upstream as a submodule — no patching, no forks. To update: `git submodule update --remote`.
+
+## One-time setup
+
+> For the full original walkthrough, see [kindlemodding.org/kindle-dev/gtk-tutorial/prerequisites.html](https://kindlemodding.org/kindle-dev/gtk-tutorial/prerequisites.html). What follows is the streamlined version that swaps the 30-minute `koxtoolchain` source build for the prebuilt release.
+
+### 1. Clone with submodules
+
+```bash
+git clone --recurse-submodules https://github.com/<you>/kindle.git
+cd kindle
+```
+
+If you already cloned without `--recurse-submodules`:
+
+```bash
+git submodule update --init --recursive
+```
+
+### 2. Download prebuilt toolchain(s)
+
+Each target is ~100 MB compressed, ~420 MB extracted. Choose what you need:
+
+```bash
+make download-toolchain KINDLE_TARGET=kindlepw2
+make download-toolchain KINDLE_TARGET=kindlehf
+make download-toolchain KINDLE_TARGET=kindle5
+make download-toolchain KINDLE_TARGET=kindle
+```
+
+> Override the koxtoolchain release by setting `KOXTOOLCHAIN_RELEASE=<tag>` (default: latest). The exact tarball URL is built from `https://github.com/koreader/koxtoolchain/releases/download/<tag>/<target>.tar.zst`.
+
+Toolchains land in `.toolchains/<target>/` — fully inside the repo, no `$HOME/x-tools` leakage.
+
+### 3. Install the Kindle SDK for each target
+
+The SDK fetches the official Kindle firmware for the target, mounts it, and copies its `usr/include` and `usr/lib` into the local toolchain's sysroot. This step needs `sudo` (mount + chown).
+
+```bash
+make setup-sdk KINDLE_TARGET=kindlepw2
+make setup-sdk KINDLE_TARGET=kindlehf
+# … repeat per target
+```
+
+`make setup-sdk` calls `tools/setup-kindle-sdk.sh`, which wraps the upstream `kindle-sdk/gen-sdk.sh` and passes it the local toolchain path. The upstream script is **unmodified** — `git submodule update` always works cleanly.
+
+After each run, the script prints the path to `meson-crosscompile.txt` — that's a sanity check that the sysroot is in place.
+
+### 4. Build static `libvncclient` into each sysroot (one-time per target, only for `vncviewer`)
+
+The Kindle firmware doesn't ship a `libvncclient.so`, so `vncviewer` links it in statically. The library has to be cross-compiled **into the right sysroot** for each target.
+
+```bash
+cd vncviewer
+make build-libvncclient KINDLE_TARGET=kindlepw2
+make build-libvncclient KINDLE_TARGET=kindlehf
+# … repeat per target you use
+```
+
+This downloads `libvncserver` into `../libvncserver/`, configures it via CMake against the target's cross-compiler, and installs `libvncclient.a` into the sysroot. SSL/TLS, gcrypt, systemd, GTK, SDL, FFmpeg are all disabled — none are on the Kindle.
+
+## Building an app
+
+From the repo root:
+
+```bash
+make                          # build every app for KINDLE_TARGET (default: kindlepw2)
+make hello-world              # build just one app
+make vncviewer KINDLE_TARGET=kindlehf
+make all-targets              # build every app × every downloaded target
+make clean                    # clean every app
+make help                     # full list of targets
+```
+
+Or from inside an app directory:
+
+```bash
+cd vncviewer
+make                          # builds for the default target (kindlepw2)
+make KINDLE_TARGET=kindlehf
+make all-targets
+make install                  # copies binary to ../dist/<app>/
+make info                     # shows ELF header + NEEDED libs + size
+make clean
+make help
+```
+
+Output binary is named `<app>-<target>` (e.g. `vncviewer-kindlepw2`, `hello-world-kindlepw2`) so you can build all targets side by side without overwriting each other.
+
+### Adding a new app
+
+1. `mkdir my-app && cd my-app`
+2. Write `main.cpp`.
+3. Create a 3-line `Makefile`:
+   ```make
+   APP_NAME := my-app
+   SRC      := main.cpp
+   PKGS     := gtk+-2.0    # omit if no external libs
+   include ../Makefile.kindle.inc
+   ```
+4. Add `my-app` to the `APPS` list in the top-level `Makefile`.
+
+That's it — the shared `.inc` gives you `download-toolchain`, `setup-sdk`, `all-targets`, `install`, `info`, `clean`, `help` for free. If you need libvncclient, also `include ../tools/build-libvncclient.mk`.
+
+## Running on a Kindle
+
+Copy the binary to the device over USB / scp / KUAL helper:
+
+```bash
+scp vncviewer/vncviewer-kindlepw2 root@kindle:/mnt/us/extensions/vncviewer/
+```
+
+Then on the Kindle (in a shell with `DISPLAY=:0` set, e.g. via KUAL or an SSH session into the framework):
+
+```bash
+chmod +x /mnt/us/extensions/vncviewer/vncviewer-kindlepw2
+/mnt/us/extensions/vncviewer/vncviewer-kindlepw2 [host] [port] [password]
+```
+
+The binary uses dynamic linking against libraries that are part of the Kindle firmware (`libgtk-x11-2.0`, `libgdk-x11-2.0`, `libpango`, `libcairo`, `libfontconfig`, `libfreetype`, `libbz2`, `libglib-2.0`, `libz`, `libstdc++`, `libgcc_s`, `libc`, `libm`, `libpthread`). If you see `error while loading shared libraries: libfoo.so.N`, that lib is missing from the firmware — open an issue.
+
+`libvncclient` is **statically linked** into `vncviewer`, so no extra `.so` is needed on the device.
+
+## What works on which target
+
+| Target | Devices | glibc | x11? | GTK2? | Notes |
+|---|---|---|---|---|---|
+| `kindle`    | Kindle 2 / DX / DXg / 3     | old     | no | no  | Not currently used by `vncviewer`. |
+| `kindle5`   | Kindle 4 / Touch / PW1       | 2.5     | limited | yes | Old kernel, soft-float. |
+| `kindlehf`  | Anything on FW ≥ 5.16.3      | newer   | yes | yes | Hard-float ABI (`-mfloat-abi=hard`). |
+| `kindlepw2` | PW2 and newer on FW < 5.16.3 | 2.19    | yes | yes | **Default.** Soft-float ABI, best-tested. |
+
+## Troubleshooting
+
+**`error: toolchain not found for target 'X'`** — run `make download-toolchain KINDLE_TARGET=X` first.
+
+**`pkg-config couldn't find gtk+-2.0/libvncclient`** — you ran `setup-sdk` or `build-libvncclient` in the wrong order, or for the wrong target. Both need to be re-run for each target after download.
+
+**Linker errors like `cannot find -lbz2`** after moving the repo — pkg-config `.pc` files and symlinks inside `.toolchains/<target>/` may have hardcoded the old absolute path. Re-run:
+
+```bash
+cd .toolchains
+find . -type l -lname '*/<old-absolute-path>/*' -exec sh -c \
+  't=$(readlink "$1"); ln -sf "$(echo "$t" | sed "s|<old-absolute-path>|<new-absolute-path>|g")" "$1"' _ {} \;
+find . -type f -name '*.pc' -exec sed -i "s|<old-absolute-path>|<new-absolute-path>|g" {} +
+```
+
+**Binary runs but Kindle shows garbage** — check `make info` shows the right interpreter (`/lib/ld-linux.so.3` for kindlepw2/kindle5/kindle, `/lib/ld-linux-armhf.so.3` for kindlehf). If you built with the wrong `KINDLE_TARGET`, the binary won't load.
+
+**Toolchain binaries still leak to `$HOME/x-tools`** — you ran an older `gen-sdk.sh` from before this refactor. Use `make setup-sdk`, which routes through the wrapper. Re-running it with the toolchain already in `.toolchains/` is safe and idempotent.
+
+## License
+
+This project is a build harness. The actual application code (e.g. `vncviewer/main.cpp`) follows whatever license its author chose. The prebuilt koxtoolchain binaries are © KOReader contributors, distributed under their own terms.
