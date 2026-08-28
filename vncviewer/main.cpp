@@ -1004,14 +1004,20 @@ void cb_connect() {
     
     if (rfbInitClient(cl, NULL, NULL)) {
         is_ready = 1;
-        
+
         if (render_buffer) free(render_buffer);
         render_buffer = (unsigned char*)malloc(cl->width * cl->height * 4);
 
         vnc_timer_id = g_timeout_add(16, vnc_tick, NULL);
         hardware_refresh_full();
     } else {
-        disconnect_vnc();
+        // rfbInitClient() on failure already calls rfbClientCleanup() and
+        // frees `cl` internally — calling disconnect_vnc() here would
+        // double-free it and segfault. Just drop our reference.
+        TRACE("Unable to connect to VNC server %s:%d", vnc_host, vnc_port);
+        cl = NULL;
+        is_ready = 0;
+        if (da) gtk_widget_queue_draw(da);
     }
 }
 
