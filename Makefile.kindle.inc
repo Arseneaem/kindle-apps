@@ -146,15 +146,20 @@ clean:
 # --- Toolchain / SDK plumbing (shared across apps) -------------------------
 
 # Download the prebuilt koxtoolchain tarball for the current KINDLE_TARGET.
+# Tarballs from koreader/koxtoolchain are rooted at `x-tools/`, so we
+# strip that prefix to land at $(TOOLCHAINS_DIR)/$(KINDLE_TARGET)/...
 download-toolchain:
 	@mkdir -p $(TOOLCHAINS_DIR)
 	@echo "==> Downloading $(KINDLE_TARGET) toolchain (release $(KOXTOOLCHAIN_RELEASE))"
 	@cd $(TOOLCHAINS_DIR) && \
 	  wget -q --show-progress -O $(KINDLE_TARGET).tar.zst \
-	    $(KOXTOOLCHAIN_BASE)/$(KINDLE_TARGET).tar.zst && \
-	  tar --zstd -xf $(KINDLE_TARGET).tar.zst && \
+	    $(KOXTOOLCHAIN_BASE)/$(KINDLE_TARGET).tar.zst
+	@echo "==> Extracting (stripping the x-tools/ prefix)..."
+	@cd $(TOOLCHAINS_DIR) && \
+	  mkdir -p $(KINDLE_TARGET) && \
+	  tar --zstd -xf $(KINDLE_TARGET).tar.zst --strip-components=1 -C $(KINDLE_TARGET) && \
 	  rm $(KINDLE_TARGET).tar.zst
-	@echo "==> Extracted to $(TC_DIR)."
+	@echo "==> Extracted to $(TOOLCHAINS_DIR)/$(KINDLE_TARGET)."
 
 # Install the Kindle SDK into the local toolchain's sysroot. Wraps the
 # upstream kindle-sdk/gen-sdk.sh with the local toolchain path, so the
