@@ -20,10 +20,19 @@
 # directory and appending its name here.
 APPS := hello-world vncviewer
 
-.PHONY: all $(APPS) clean all-targets setup-all-sdks download-toolchain help
+.PHONY: all $(APPS) clean all-targets setup-sdk setup-all-sdks download-toolchain help
 
 # `make` with no arg builds every app.
 all: $(APPS)
+
+# Convenience: pass through to the first app's Makefile. setup-sdk is a
+# per-toolchain operation (one-time per Kindle target), so the choice of
+# app dir doesn't matter — it always operates on .toolchains/<target>/.
+setup-sdk:
+	@$(MAKE) -C $(firstword $(APPS)) setup-sdk
+
+download-toolchain:
+	@$(MAKE) -C $(firstword $(APPS)) download-toolchain
 
 # Per-app targets — re-invoke the sub-Makefile.
 $(APPS):
@@ -48,14 +57,6 @@ setup-all-sdks:
 clean:
 	@for app in $(APPS); do \
 	  $(MAKE) -C $$app clean; \
-	done
-
-# Convenience: download the prebuilt toolchain for KINDLE_TARGET.
-# (per-app Makefile has the same target with the same effect)
-download-toolchain:
-	@for app in $(APPS); do \
-	  $(MAKE) -C $$app download-toolchain; \
-	  break; \
 	done
 
 help:

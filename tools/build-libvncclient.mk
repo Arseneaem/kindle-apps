@@ -17,6 +17,7 @@
 build-libvncclient:
 	@echo "==> Cloning libvncserver"
 	@cd $(PROJECT_ROOT) && git clone --depth=1 https://github.com/LibVNC/libvncserver.git 2>/dev/null || true
+	@mkdir -p $(SYSROOT)/usr/lib/pkgconfig
 	@chmod -R u+w $(SYSROOT)
 	@cd $(PROJECT_ROOT)/libvncserver && rm -rf build && mkdir build && cd build && \
 		cmake \
