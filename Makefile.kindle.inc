@@ -38,15 +38,25 @@ TOOLCHAINS_DIR ?= $(PROJECT_ROOT)/.toolchains
 
 # --- Toolchain layout --------------------------------------------------------
 # After extracting <target>.tar.zst (with --strip-components=1 to drop the
-# upstream 'x-tools/' prefix), you get:
-#   .toolchains/<target>/arm-<target>-linux-gnueabi/{bin,include,lib,share}        (host)
-#   .toolchains/<target>/arm-<target>-linux-gnueabi/arm-<target>-linux-gnueabi/{bin,sysroot,...}  (target)
-# SYSROOT and PREFIX reach into the inner arm-<target>/; the outer wrapper
-# keeps host-headers around for gen-sdk.sh's KindleTool build.
+# upstream 'x-tools/' prefix), the layout is:
+#   .toolchains/<target>/arm-<target>-linux-gnueabi/
+#   ├── bin/                                  (target compilers: g++, gcc, …)
+#   ├── include/  lib/  share/                (host headers, for KindleTool)
+#   ├── libexec/
+#   └── arm-<target>-linux-gnueabi/
+#       ├── sysroot/                          (TARGET sysroot — what we link against)
+#       ├── include/  lib/                    (target headers and libs)
+#       ├── libexec/  debug-root/  share/
+#       └── bin/  ar, as, ld, …               (host binutils)
+#
+# The OUTER arm-<target>/ is the actual cross-toolchain; the INNER
+# arm-<target>/ is just the target's sysroot + libgcc/libstdc++/libexec +
+# host binutils. gen-sdk.sh computes sysroot = $tc_dir/$tc_target/sysroot
+# (where tc_dir is the outer arm-<target>/), which lands here exactly.
 TC_DIR       := $(TOOLCHAINS_DIR)/$(KINDLE_TARGET)
 TC_BIN_DIR   := $(TC_DIR)/arm-$(KINDLE_TARGET)-linux-gnueabi
 SYSROOT      := $(TC_BIN_DIR)/arm-$(KINDLE_TARGET)-linux-gnueabi/sysroot
-PREFIX       := $(TC_BIN_DIR)/arm-$(KINDLE_TARGET)-linux-gnueabi/bin/arm-$(KINDLE_TARGET)-linux-gnueabi-
+PREFIX       := $(TC_BIN_DIR)/bin/arm-$(KINDLE_TARGET)-linux-gnueabi-
 
 CC           := $(PREFIX)gcc
 CXX          := $(PREFIX)g++
