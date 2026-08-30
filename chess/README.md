@@ -1,7 +1,7 @@
 # chess
 
 A GNU Chess frontend for jailbroken Kindle e-ink devices. Runs the
-[GnuChess 6.x](https://github.com/bwisniewski/GnuChess) search engine
+[GnuChess 6.x](https://github.com/madnight/gnuchess) search engine
 in-process (no fork, no UCI pipe) and renders the board with GTK 2 +
 Cairo through a custom UI. Partial updates are pushed to the i.MX6
 EPDC directly via `/dev/fb0` ioctls; the e-ink display only flickers

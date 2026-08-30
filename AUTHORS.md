@@ -30,28 +30,7 @@ AzaOne wrote the application: GTK/Cairo board renderer, touch input
 dispatcher, game controller, settings.cfg persistence, and the
 `Engine` C++ abstraction that ties the backend in.
 
-The chess engine backend is vendored as a static library — the chess
-app links it in but does not modify its sources.
-
-#### GNU Chess backend
-
-The `gnuchess/` source tree is shallow-cloned on demand by
-`tools/build-gnuchess.mk` from the upstream **GNU Chess** engine
-repository at <https://github.com/bwisniewski/GnuChess>. The chess
-app statically links `libgnuchess.a` built from the cloned sources.
-
-- Copyright © Free Software Foundation and GNU Chess contributors
-  (various years, see upstream `AUTHORS` and `COPYING`).
-- License: **GPL-3.0-or-later** (compatible with the chess app's
-  GPL-3.0-or-later license).
-- The chess app uses the public C++ API in
-  `<gnuchess/game.h>` (`Gnuchess::Game::NewGame`, `SetPosition`,
-  `SetSearchDepth`, `SetSearchTime`, `ComputeMove`, `StopThinking`,
-  `GetMove`) — no engine sources are modified, only the build flags
-  in `tools/build-gnuchess.mk`.
-
-For the full list of GNU Chess contributors, see the upstream `AUTHORS`
-file once the source tree has been cloned.
+The chess engine backend is vendored as a static library.
 
 ## License compatibility note
 

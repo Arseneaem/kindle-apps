@@ -154,18 +154,6 @@ What `build-gnuchess` does, in order:
 4. **Cross-compiles** the `engine/` layer + the three `adapter/` helpers we need (no UCI/xboard glue) with the Kindle cross-toolchain.
 5. **Archives** everything into `libgnuchess.a` and installs it under `$(SYSROOT)/usr/lib/`, with public headers in `$(SYSROOT)/usr/include/gnuchess/`.
 
-**Updating GNU Chess** (when upstream ships a new release):
-
-```bash
-cd gnuchess
-git fetch && git checkout vX.Y.Z       # or whatever tag you want
-cd ..
-make -C chess clean-gnuchess           # drops the build dir + sentinel
-make -C chess build-gnuchess           # re-applies patches, recompiles
-```
-
-If a patch no longer applies against the new upstream (changed context lines), the build aborts at step 2 with the offending file — drop the stale patch from `patches/`, regenerate it against the new tree, and commit. This is intentional: silent patch fuzz on a chess engine is exactly the kind of thing we want to catch in CI, not paper over.
-
 **Adding a new local patch** to GNU Chess:
 
 ```bash
