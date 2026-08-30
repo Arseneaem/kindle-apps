@@ -8,6 +8,7 @@ Currently shipping:
 
 - [`vncviewer/`](vncviewer/) — VNC viewer with E-ink hardware acceleration.
 - [`hello-world/`](hello-world/) — minimal cross-compile smoke test (no external libs).
+- [`chess/`](chess/) — chess app with on-device AI (GNU Chess, statically linked).
 
 ## Supported hardware
 
@@ -39,9 +40,14 @@ more useful.
 │   ├── kindlehf/                (any Kindle on FW >= 5.16.3)
 │   └── kindlepw2/               (PW2 / PW3 / … on FW < 5.16.3)
 ├── kindle-sdk/                  ← Kindle SDK submodule (upstream, unmodified)
+├── libvncserver/                ← cloned on demand by build-libvncclient.mk
+├── gnuchess/                    ← cloned on demand by build-gnuchess.mk
+├── patches/                     ← frozen local diffs applied on top of cloned engines
+│   └── gnuchess-*.patch         (e.g. config.h.in, board.cpp)
 ├── tools/
 │   ├── setup-kindle-sdk.sh      ← wrapper around gen-sdk.sh — injects local toolchain path
-│   └── build-libvncclient.mk    ← fragment apps include when they need libvncclient.a
+│   ├── build-libvncclient.mk    ← fragment apps include when they need libvncclient.a
+│   └── build-gnuchess.mk        ← fragment for building libgnuchess.a (clones + patches source on first run)
 └── <app>/                       ← one folder per app
     ├── main.cpp
     ├── Makefile                 ← 3 lines: APP_NAME, SRC, optional PKGS, then include ../Makefile.kindle.inc
@@ -56,6 +62,7 @@ the per-app READMEs are about running the resulting binary.
 
 - [`vncviewer/README.md`](vncviewer/README.md) — VNC client: dynamic-linked deps + `vncviewer-kindlepw2 [host] [port] [password]`.
 - [`hello-world/README.md`](hello-world/README.md) — minimal smoke test: dynamic-linked deps + `hello-world-kindlepw2 [name]`.
+- [`chess/README.md`](chess/README.md) — chess app: game modes (PvE / EvE / PvP) against GNU Chess.
 
 ## Toolchain & SDK overview
 
@@ -127,6 +134,52 @@ make build-libvncclient KINDLE_TARGET=kindlehf
 
 This downloads `libvncserver` into `../libvncserver/`, configures it via CMake against the target's cross-compiler, and installs `libvncclient.a` into the sysroot. SSL/TLS, gcrypt, systemd, GTK, SDL, FFmpeg are all disabled — none are on the Kindle.
 
+### 5. Build GNU Chess (only for `chess`)
+
+`chess/` statically links **GNU Chess**. The Kindle firmware doesn't ship it, so `libgnuchess.a` has to be cross-compiled into each target's sysroot.
+
+The build fragment clones the engine source on the first run (same pattern as `build-libvncclient.mk`), so you don't have to do anything manually:
+
+```bash
+cd chess
+make build-gnuchess  KINDLE_TARGET=kindlepw2
+# … repeat per target you use
+```
+
+What `build-gnuchess` does, in order:
+
+1. **Clones** GNU Chess shallow into `../gnuchess/` (skipped if the tree is already there). The clone is plain upstream — no forks, no patches in the source.
+2. **Applies local patches** from `patches/gnuchess-*.patch` on top of the clone. A `.gc_patches_applied` sentinel inside `gnuchess/` tracks that the patch set has been layered in, so re-runs are no-ops. The patches are idempotent (`git apply` with no fuzz).
+3. **Generates** `config.h` by running `./configure --host=<target>` (host-side, no cross-compile yet).
+4. **Cross-compiles** the `engine/` layer + the three `adapter/` helpers we need (no UCI/xboard glue) with the Kindle cross-toolchain.
+5. **Archives** everything into `libgnuchess.a` and installs it under `$(SYSROOT)/usr/lib/`, with public headers in `$(SYSROOT)/usr/include/gnuchess/`.
+
+**Updating GNU Chess** (when upstream ships a new release):
+
+```bash
+cd gnuchess
+git fetch && git checkout vX.Y.Z       # or whatever tag you want
+cd ..
+make -C chess clean-gnuchess           # drops the build dir + sentinel
+make -C chess build-gnuchess           # re-applies patches, recompiles
+```
+
+If a patch no longer applies against the new upstream (changed context lines), the build aborts at step 2 with the offending file — drop the stale patch from `patches/`, regenerate it against the new tree, and commit. This is intentional: silent patch fuzz on a chess engine is exactly the kind of thing we want to catch in CI, not paper over.
+
+**Adding a new local patch** to GNU Chess:
+
+```bash
+cd gnuchess
+# … edit files …
+git diff src/path/to/file.cpp > ../patches/gnuchess-…-file.cpp.patch
+git checkout -- src/path/to/file.cpp     # discard the local change
+cd ..
+make -C chess clean-gnuchess            # so the next build re-applies
+make -C chess build-gnuchess            # patches re-apply on the fly
+```
+
+This way the upstream clone stays clean and reproducible — every local change is a versioned, reviewable diff in `patches/`.
+
 ## Building an app
 
 From the repo root:
@@ -135,6 +188,7 @@ From the repo root:
 make                          # build every app for KINDLE_TARGET (default: kindlepw2)
 make hello-world              # build just one app
 make vncviewer KINDLE_TARGET=kindlehf
+make chess                    # build chess
 make all-targets              # build every app × every downloaded target
 make clean                    # clean every app
 make help                     # full list of targets
@@ -153,7 +207,7 @@ make clean
 make help
 ```
 
-Output binary is named `<app>-<target>` (e.g. `vncviewer-kindlepw2`, `hello-world-kindlepw2`) so you can build all targets side by side without overwriting each other.
+Output binary is named `<app>-<target>` (e.g. `vncviewer-kindlepw2`, `hello-world-kindlepw2`, `chess-kindlepw2`) so you can build all targets side by side without overwriting each other.
 
 ### Adding a new app
 
@@ -168,7 +222,7 @@ Output binary is named `<app>-<target>` (e.g. `vncviewer-kindlepw2`, `hello-worl
    ```
 4. Add `my-app` to the `APPS` list in the top-level `Makefile`.
 
-That's it — the shared `.inc` gives you `download-toolchain`, `setup-sdk`, `all-targets`, `install`, `info`, `clean`, `help` for free. If you need libvncclient, also `include ../tools/build-libvncclient.mk`.
+That's it — the shared `.inc` gives you `download-toolchain`, `setup-sdk`, `all-targets`, `install`, `info`, `clean`, `help` for free. If you need libvncclient, also `include ../tools/build-libvncclient.mk`. For chess, also `include ../tools/build-gnuchess.mk` (it pulls in `patches/gnuchess-*.patch` automatically).
 
 ## Running on a Kindle
 
@@ -273,11 +327,14 @@ find . -type f -name '*.pc' -exec sed -i "s|<old-absolute-path>|<new-absolute-pa
 
 ## License
 
-Application code (`vncviewer/`, build tooling) is released under the
+Application code (`vncviewer/`, `chess/`, build tooling) is released under the
 **GNU General Public License v3 or later**. See [`LICENSE`](LICENSE) for
 the SPDX header and full terms. See [`AUTHORS.md`](AUTHORS.md) for the
 list of contributors.
 
 Prebuilt koxtoolchain binaries are © KOReader contributors, distributed
 under their own terms. The `kindle-sdk/` submodule is © its upstream
-authors and follows whatever license they ship.
+authors and follows whatever license they ship. The `libvncserver/` and `gnuchess/` source trees are cloned on demand by
+the build fragments; they are © their respective upstream authors and
+follow their own licenses (GNU Chess is GPL-3.0-or-later; see
+[`AUTHORS.md`](AUTHORS.md) for details).
