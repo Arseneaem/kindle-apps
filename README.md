@@ -82,8 +82,8 @@ The prebuilt toolchain ships only the compiler/binutils/glibc-headers. The GTK/X
 ### 1. Clone with submodules
 
 ```bash
-git clone --recurse-submodules https://github.com/<you>/kindle.git
-cd kindle
+git clone --recurse-submodules https://github.com/AzaOne/kindle-apps.git
+cd kindle-apps
 ```
 
 If you already cloned without `--recurse-submodules`:
