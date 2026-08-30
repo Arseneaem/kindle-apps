@@ -22,7 +22,9 @@ chess/
 ├── game.h / .cpp           ← game controller: turns, history, mode logic
 ├── settings.h / .cpp       ← settings.cfg load/save + path resolution
 ├── epdc.h / .cpp           ← i.MX6 EPDC API (mirrors vncviewer)
-├── ui_renderer.h / .cpp    ← GTK / Cairo UI: board, status bar, menu, ☰ button
+├── ui_renderer.h / .cpp    ← GTK / Cairo UI: 8x8 board, status bar,
+│                              bottom quick-access toolbar (Undo, Hint,
+│                              Play, Flip, New, Menu), settings overlay
 ├── gnuchess_stubs.cpp      ← linker stubs for engine/main.cpp symbols
 │                              (pipe FDs, sized delete) we don't link
 ├── kual/                   ← KUAL extension payload
@@ -33,6 +35,28 @@ chess/
 
 Each header has a comment listing what it owns and which others it
 depends on. `main.cpp` is intentionally tiny — just the entry point.
+
+## Quick-access toolbar
+
+The bottom of the screen has a static toolbar (drawn by
+`draw_toolbar()` in `ui_renderer.cpp`) with six text-labeled buttons:
+
+- **Undo** — in PvE, rolls back both the engine's last move and the
+  human's preceding move; in PvP, rolls back a single half-move.
+  Resyncs the engine's FEN.
+- **Hint** — highlights the engine's suggested move with a dashed
+  frame on the from- and to-squares.
+- **Play** — if the engine is thinking, sends UCI `stop` so it
+  returns its best move now; if it's the human's turn, asks the
+  engine to play for the current side.
+- **Flip** — toggles `human_side` so the board view flips.
+- **New** — resets the board to the starting position and clears
+  the move history.
+- **Menu** — opens the settings overlay (mode, side, skill, think
+  time, exit).
+
+The toolbar replaces an earlier floating menu button that was
+sensitive to finger micro-tremor on the e-ink touchscreen.
 
 ## Engine: GNU Chess, statically linked
 
@@ -64,9 +88,18 @@ references but we deliberately don't link. They are stubbed because:
 From the repo root:
 
 ```bash
-make build-gnuchess   # one-time: clone + cross-compile libgnuchess.a
+make build-gnuchess   # one-time: clone + patch + cross-compile libgnuchess.a
 make chess            # build chess-kindlepw2
 ```
+
+The `build-gnuchess` step shallow-clones the upstream GNU Chess repo
+into `../gnuchess/` and then automatically applies every
+`../patches/gnuchess-*.patch` on top. The patches hold a small set of
+local fixes that are needed to build the engine against the Kindle
+sysroot; upstream is not modified in place, the patch set in
+`patches/` is the source of truth. A `.gc_patches_applied` sentinel
+inside the cloned tree makes re-runs no-ops. See the root `README.md`
+for how to add a new patch or update to a newer upstream.
 
 From the chess/ directory:
 
