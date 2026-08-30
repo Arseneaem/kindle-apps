@@ -1,0 +1,9 @@
+{
+	"items": [
+		{
+			"name": "chess",
+			"priority": 1,
+			"action": "./chess-kindlepw2"
+		}
+	]
+}

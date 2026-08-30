@@ -1,0 +1,137 @@
+# chess
+
+A GNU Chess frontend for jailbroken Kindle e-ink devices. Runs the
+[GnuChess 6.x](https://github.com/bwisniewski/GnuChess) search engine
+in-process (no fork, no UCI pipe) and renders the board with GTK 2 +
+Cairo through a custom UI. Partial updates are pushed to the i.MX6
+EPDC directly via `/dev/fb0` ioctls; the e-ink display only flickers
+on a full refresh (every ~60 partial updates, or after a board move).
+
+Tested on a Kindle Paperwhite 3 (PW3, 1072×1448 EPDC) by the author.
+
+## Layout
+
+```
+chess/
+├── main.cpp                ← entry point: init, signal wiring, GTK main loop
+├── app_state.h             ← global AppState struct (g_app) declaration
+├── app_state.cpp           ← g_app definition
+├── board.h / .cpp          ← Board / Move / Square — pure C++ game model
+├── engine.h                ← Engine interface (one impl: GnuchessEngine)
+├── engine_gnuchess.cpp     ← gnuchess engine driver, runs in std::thread
+├── game.h / .cpp           ← game controller: turns, history, mode logic
+├── settings.h / .cpp       ← settings.cfg load/save + path resolution
+├── epdc.h / .cpp           ← i.MX6 EPDC API (mirrors vncviewer)
+├── ui_renderer.h / .cpp    ← GTK / Cairo UI: board, status bar, menu, ☰ button
+├── gnuchess_stubs.cpp      ← linker stubs for engine/main.cpp symbols
+│                              (pipe FDs, sized delete) we don't link
+├── kual/                   ← KUAL extension payload
+│   ├── config.xml
+│   └── menu.json
+└── Makefile                ← APP_NAME, SRC, PKGS, then include ../Makefile.kindle.inc
+```
+
+Each header has a comment listing what it owns and which others it
+depends on. `main.cpp` is intentionally tiny — just the entry point.
+
+## Engine: GNU Chess, statically linked
+
+`gnuchess/src/engine/*.cpp` is compiled directly into
+`$(SYSROOT)/usr/lib/libgnuchess.a` by `../tools/build-gnuchess.mk`,
+and linked into `chess-kindlepw2` after `chess/*.o`. The engine runs
+in a `std::thread` driven by a 50 ms GTK timeout (`on_game_tick` →
+`game_tick`), so the GTK main loop never blocks. The chess app talks
+to the engine via the public `engine::` C++ namespace (search,
+trans_alloc, square_init, board_from_fen, …) — no fork, no UCI pipe.
+
+`gnuchess_stubs.cpp` provides the two symbols (`pipefd_a2e*`,
+`operator delete(void*, std::size_t)`) that the archive still
+references but we deliberately don't link. They are stubbed because:
+
+- `engine/main.cpp` is **not** linked (it has its own `int main()`),
+  but the data symbols it would have defined are still referenced
+  by `engine/posix.cpp` and `engine/protocol.cpp`. We don't actually
+  use the pipe-based I/O paths (`engine_gnuchess.cpp` drives the
+  engine directly via `engine::search()`), so the stubs are
+  dereference-never, link-satisfying.
+- `operator delete(void*, std::size_t)` is the C++14 sized
+  deallocation ABI. gcc 14.4 emits a call to it from `chess/*.o`; we
+  provide a one-line forwarder to the unsized operator so the link
+  is independent of libstdc++'s exact symbol set.
+
+## Build
+
+From the repo root:
+
+```bash
+make build-gnuchess   # one-time: clone + cross-compile libgnuchess.a
+make chess            # build chess-kindlepw2
+```
+
+From the chess/ directory:
+
+```bash
+make            # build
+make install    # copy binary to ../dist/chess/
+make clean      # delete .o / binary
+make info       # show size, NEEDED libs, symbols
+make kual       # build ../dist/chess-kindlepw2.zip (KUAL extension)
+make clean-gnuchess   # delete libgnuchess.a, headers, build dir
+```
+
+The Kindle doesn't ship a chess engine, so the static link is
+mandatory.
+
+## Running on a Kindle
+
+The binary is dynamically linked against libraries that are part of
+the Kindle firmware:
+
+- `libgtk-x11-2.0`
+- `libgdk-x11-2.0`
+- `libpango`
+- `libcairo`
+- `libfontconfig`
+- `libfreetype`
+- `libbz2`
+- `libglib-2.0`
+- `libstdc++`
+- `libpthread`
+- `librt`
+- `libm`
+- `libc`
+
+The `libgnuchess.a` symbols are linked statically into the binary —
+no `libgnuchess.so` is required at runtime.
+
+### Via KUAL (recommended)
+
+1. `make -C chess kual` — produces `chess/dist/chess-kindlepw2.zip`.
+2. Copy the zip to `/mnt/us/extensions/` on the Kindle.
+3. In KUAL, the "GNU Chess" entry launches the binary.
+
+### Standalone (without KUAL)
+
+SSH into the Kindle, then:
+
+```bash
+chmod +x /mnt/us/chess/chess-kindlepw2
+/mnt/us/chess/chess-kindlepw2
+```
+
+The binary expects to find `settings.cfg` next to itself; settings
+(mode, side, skill, think time, last FEN) are persisted across runs.
+
+## Notes
+
+- Pieces are drawn as Unicode glyphs (♔♕♖♗♘♙ / ♚♛♜♝♞♟) via Pango.
+  The Kindle's default font has them all in its cmap; if a future
+  firmware rev ships a font without chess glyphs, swap in a
+  `.ttf` via `fontconfig` and the renderer will pick it up.
+- The e-ink display flickers only on the "full refresh" waveform
+  (A2); most moves use the partial-update waveform. See
+  `epdc.cpp` for the throttle and `ui_renderer.cpp` for the call
+  sites.
+- The engine is intentionally decoupled from the UI: replace
+  `engine_gnuchess.cpp` with a different implementation of the
+  `Engine` interface and the rest of the app keeps working.
