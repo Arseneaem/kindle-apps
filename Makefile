@@ -8,6 +8,7 @@
 #   make                       # build all apps for the default KINDLE_TARGET
 #   make hello-world           # build just hello-world
 #   make vncviewer             # build just vncviewer
+#   make chess                 # build just chess (links GNU Chess)
 #   make KINDLE_TARGET=kindlehf hello-world
 #   make all-targets           # build all apps × all downloaded targets
 #   make download-toolchain    # one-time: download koxtoolchain for KINDLE_TARGET
@@ -15,12 +16,12 @@
 #   make setup-all-sdks        # one-time: SDK for every downloaded target
 #   make clean                 # clean all apps
 #
-# Per-app commands (install, info, build-libvncclient, …) still work —
-# just `cd <app> && make <target>`.
+# Per-app commands (install, info, build-libvncclient, build-gnuchess, …)
+# still work — just `cd <app> && make <target>`.
 
 # Each app is a directory with a Makefile. Add a new app by adding a
 # directory and appending its name here.
-APPS := hello-world vncviewer
+APPS := hello-world vncviewer chess
 
 .PHONY: all $(APPS) clean all-targets help
 
@@ -61,11 +62,12 @@ help:
 	@echo "  make                                Build all apps for KINDLE_TARGET (default: $(KINDLE_TARGET))"
 	@echo "  make <app>                          Build one app"
 	@echo "  make KINDLE_TARGET=<t> <app>        Build app for a specific Kindle target"
+	@echo "  make chess                            Build chess (links GNU Chess)"
 	@echo "  make all-targets                    Build every app × every downloaded target"
 	@echo "  make download-toolchain [KINDLE_TARGET=<t>]  Download prebuilt toolchain"
 	@echo "  make setup-sdk         [KINDLE_TARGET=<t>]  Install Kindle SDK into sysroot"
 	@echo "  make setup-all-sdks                           Install SDK for every downloaded target"
 	@echo "  make clean                          Clean every app's build artifacts"
 	@echo ""
-	@echo "For per-app commands (install, info, build-libvncclient), cd into"
-	@echo "the app directory and run 'make help' there."
+	@echo "For per-app commands (install, info, build-libvncclient, build-gnuchess),"
+	@echo "cd into the app directory and run 'make help' there."

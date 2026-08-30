@@ -74,8 +74,14 @@ endif
 
 OPT_FLAGS    := -O3 -ffast-math -fomit-frame-pointer
 WARN_FLAGS   := -Wall -Wextra
-CXXFLAGS     := $(ARCH_FLAGS) $(OPT_FLAGS) $(WARN_FLAGS) -std=c++14 $(EXTRA_CFLAGS)
-LDFLAGS      := $(ARCH_FLAGS) $(EXTRA_LDFLAGS)
+# CXXFLAGS / LDFLAGS use `=` (recursive) instead of `:=` so that
+# EXTRA_CFLAGS / EXTRA_LDFLAGS (set by the including app's Makefile)
+# are captured at use-time, not at include-time. Apps that set
+# EXTRA_* after `include Makefile.kindle.inc` (the natural order for
+# EXTRA_LDFLAGS, since it needs $(SYSROOT) which this file defines)
+# would otherwise get empty flags.
+CXXFLAGS     = $(ARCH_FLAGS) $(OPT_FLAGS) $(WARN_FLAGS) -std=c++14 $(EXTRA_CFLAGS)
+LDFLAGS      = $(ARCH_FLAGS) $(EXTRA_LDFLAGS)
 
 # --- Sanity check ------------------------------------------------------------
 # Only enforce for goals that actually need a working toolchain. Goals like
@@ -147,10 +153,16 @@ all: $(APP_BIN)
 $(APP_DIR)/%.o: $(APP_DIR)/%.cpp
 	$(CXX) $(CXXFLAGS) $(PKG_CFLAGS) -c $< -o $@
 
-# Link rule — for apps with no extra libs, $(PKG_LIBS) is empty and we
-# just pass CXXFLAGS/LDFLAGS.
+# Link rule.
+#
+# $(EXTRA_LDFLAGS) holds compiler/linker options and -L paths that
+# must appear BEFORE the objects. $(EXTRA_LIBS) holds static .a
+# archives and system -l... libs that must appear AFTER the objects
+# (one-pass GNU ld semantics: a .a is only pulled in when an
+# unresolved symbol is already on the line). For apps that don't
+# need extra libs, both are empty.
 $(APP_BIN): $(OBJ)
-	$(CXX) $(LDFLAGS) $(CXXFLAGS) $(PKG_CFLAGS) -o $@ $^ $(PKG_LIBS)
+	$(CXX) $(LDFLAGS) $(CXXFLAGS) $(PKG_CFLAGS) -o $@ $(OBJ) $(PKG_LIBS) $(EXTRA_LIBS)
 	$(STRIP) $@
 
 # --- Install binary to repo-root dist/ --------------------------------------
