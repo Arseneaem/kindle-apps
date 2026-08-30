@@ -60,6 +60,8 @@ PREFIX       := $(TC_BIN_DIR)/bin/arm-$(KINDLE_TARGET)-linux-gnueabi-
 
 CC           := $(PREFIX)gcc
 CXX          := $(PREFIX)g++
+AR           := $(PREFIX)ar
+RANLIB       := $(PREFIX)ranlib
 STRIP        := $(PREFIX)strip
 READELF      := $(PREFIX)readelf
 
