@@ -18,9 +18,42 @@ SRC      := app_state.cpp board.cpp engine_gnuchess.cpp game.cpp settings.cpp \
             epdc.cpp ui_renderer.cpp gnuchess_stubs.cpp main.cpp
 PKGS     := gtk+-2.0
 
+# PolyGlot opening book (503 KB, ~31 000 positions). Shipped next to
+# the binary so engine::book_open() can find it at extensions/chess/.
+BOOK_BIN  := book.bin
+
 # GNU Chess uses C++14; game/board code does too. No -std= override.
 include ../Makefile.kindle.inc
 include ../tools/build-gnuchess.mk
+
+# Override the generic `kual` target from Makefile.kindle.inc so the
+# book ships inside the KUAL .zip alongside the binary. Without this,
+# book_open() falls back to the no-book code path on the Kindle and
+# GNU Chess plays every opening position from a 1000 ms search instead
+# of an instant book reply.
+kual: $(APP_BIN)
+	@if [ "$(BUILD_KUAL)" != "1" ] && [ "$(BUILD_KUAL)" != "true" ]; then \
+	  echo "==> BUILD_KUAL=$(BUILD_KUAL), skipping KUAL packaging"; \
+	  exit 0; \
+	fi
+	@if [ ! -d "$(KUAL_DIR)" ]; then \
+	  echo "==> No KUAL payload at $(KUAL_DIR), skipping (set KUAL_DIR=... to override)"; \
+	  exit 0; \
+	fi
+	@echo "==> Packaging KUAL extension into $(KUAL_ZIP)"
+	@rm -rf $(KUAL_OUT)
+	@mkdir -p $(KUAL_OUT)
+	@cp $(KUAL_DIR)/* $(KUAL_OUT)/
+	@cp $(APP_BIN) $(KUAL_OUT)/
+	@if [ -f "$(BOOK_BIN)" ]; then \
+	  cp $(BOOK_BIN) $(KUAL_OUT)/; \
+	  echo "==> Bundled opening book: $$(stat -c '%s bytes' $(BOOK_BIN))"; \
+	else \
+	  echo "==> WARNING: $(BOOK_BIN) not found — KUAL package will lack the opening book"; \
+	fi
+	@rm -f $(KUAL_ZIP)
+	@cd $(KUAL_OUT) && zip -qr $(KUAL_ZIP) .
+	@echo "==> Built $(KUAL_ZIP)"
 
 # Static archive and system libs MUST follow chess/*.o on the link
 # line (one-pass GNU ld: .a is only pulled in when an unresolved

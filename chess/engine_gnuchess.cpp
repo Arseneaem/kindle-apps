@@ -61,6 +61,8 @@
 #include <gnuchess/pst.h>
 #include <gnuchess/square.h>
 #include <gnuchess/trans.h>
+#include <gnuchess/book.h>     // engine::book_init, engine::book_open
+#include <gnuchess/util.h>     // engine::my_random_init (seed rand for book)
 
 #include <atomic>
 #include <mutex>
@@ -91,6 +93,42 @@ namespace engine {
 #include <mutex>
 #include <string>
 #include <thread>
+#include <cstring>      // strrchr
+#include <cstdlib>      // getenv
+#include <sys/stat.h>   // stat
+
+// --- PolyGlot book loader --------------------------------------------------
+// GNU Chess's engine::book_open() reads a PolyGlot-format book (16-byte
+// records: 8B key, 2B move, 2B weight, 2B n, 2B sum). It returns a handle
+// stored in module-static state; engine::book_move(board) does a binary
+// search on every call and returns a PolyGlot move converted to GNU Chess
+// internal form (or MoveNone if no entry matches the position).
+//
+// On the Kindle the binary lives at extensions/chess/chess-kindlepw2 and
+// the book at extensions/chess/book.bin. We try a few candidate paths in
+// order — the binary's own directory first (works both on-device and when
+// the user copies the whole KUAL extension folder), then a couple of
+// fallbacks for development. book_open() is safe to call with a path
+// whose file does not exist: fopen() returns NULL, BookSize stays 0, and
+// book_move() short-circuits to MoveNone. So a missing book is not fatal
+// — the engine just plays without it.
+static const char* resolve_book_path(char* buf, size_t buflen) {
+    const char* candidates[] = {
+        "./book.bin",                              // cwd (dev box)
+        "book.bin",                                // same as ./, explicit
+        "/mnt/us/extensions/chess/book.bin",       // KUAL install path
+        "/mnt/us/extensions/azaone/chess/book.bin",// alt KUAL layout
+    };
+    for (const char* c : candidates) {
+        struct stat st;
+        if (stat(c, &st) == 0 && S_ISREG(st.st_mode) && st.st_size > 0) {
+            std::strncpy(buf, c, buflen - 1);
+            buf[buflen - 1] = '\0';
+            return buf;
+        }
+    }
+    return nullptr;
+}
 
 class GnuchessEngine : public Engine {
 public:
@@ -146,6 +184,35 @@ public:
         engine::pst_init();
         fprintf(stderr, "[chess] engine init: eval_init\n"); fflush(stderr);
         engine::eval_init();
+        // --- RNG seed (needed for book_move random choice) --------------
+        // engine::my_random_init() calls srand(time(NULL)). The original
+        // gnuchess main() does this on startup, but we don't link
+        // main.cpp — without this call, rand() stays at its default seed
+        // and book_move() picks the same weighted move every time the
+        // position has more than one book entry. Result: every run of
+        // chess-kindlepw2 plays the exact same opening. Seed once per
+        // process from the wall clock.
+        fprintf(stderr, "[chess] engine init: my_random_init (srand)\n"); fflush(stderr);
+        engine::my_random_init();
+        // --- Opening book ------------------------------------------------
+        // GNU Chess reads PolyGlot .bin files (16-byte records). The book
+        // ships at extensions/chess/book.bin on the Kindle. If absent we
+        // silently run without one — book_move() returns MoveNone.
+        fprintf(stderr, "[chess] engine init: book_init\n"); fflush(stderr);
+        engine::book_init();
+        {
+            char path[256];
+            const char* p = resolve_book_path(path, sizeof(path));
+            if (p) {
+                engine::book_open(p);
+                fprintf(stderr,
+                    "[chess] Opening book loaded: %s\n", p);
+            } else {
+                fprintf(stderr,
+                    "[chess] No book.bin found; engine will play without book\n");
+            }
+            fflush(stderr);
+        }
         fprintf(stderr, "[chess] engine init: board_from_fen\n"); fflush(stderr);
         engine::board_from_fen(engine::SearchInput->board, engine::StartFen);
         fprintf(stderr, "[chess] engine init: done\n"); fflush(stderr);
@@ -214,6 +281,28 @@ public:
             worker_.join();
         }
         thinking_ = false;
+
+        // 1) Opening-book fast path. If GNU Chess's book has an entry
+        //    for the current position, return it instantly — no search
+        //    thread, no CPU burn. This is what makes 1.e4 / 1.d4 / etc.
+        //    feel snappy and keeps the e-ink screen from sitting on a
+        //    "thinking…" status for the full think_ms budget.
+        {
+            int bmove = engine::book_move(engine::SearchInput->board);
+            if (bmove != engine::MoveNone) {
+                char uci[8] = {0};
+                engine::move_to_string(bmove, uci, 8);
+                std::fprintf(stderr,
+                    "[CHESS-ENGINE] Book move: %s\n", uci);
+                std::fflush(stderr);
+                std::lock_guard<std::mutex> lk(mu_);
+                bestmove_uci_ = uci;
+                have_result_  = true;
+                thinking_     = false;
+                return;
+            }
+        }
+
         // Reset search state. We do NOT call search_clear() here
         // because it would wipe the time limits we're about to set.
         engine::search_clear();

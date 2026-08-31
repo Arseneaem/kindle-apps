@@ -21,6 +21,7 @@
 #include <ctime>           // clock_gettime, CLOCK_MONOTONIC
 #include <string>
 #include <vector>
+#include <unistd.h>        // usleep (hint poll loop)
 
 namespace {
 
@@ -373,17 +374,71 @@ void game_force_move() {
 
 void game_request_hint() {
     if (g_app.result != GAME_PLAYING) return;
-    std::vector<Move> legal = g_app.board.legal_moves();
-    if (legal.empty()) return;
+    if (!g_app.engine) return;
 
-    // Простий евристичний вибір "найкращого" ходу: перший хід, що
-    // бере фігуру. Це лише підказка для людини, не справжній пошук.
-    Move best = legal.front();
-    for (const Move& lm : legal) {
-        if (lm.captured != 0) { best = lm; break; }
+    // Guard: якщо рушій зараз уже думає (типова ситуація у PvE одразу
+    // після ходу людини), запускати другий пошук заборонено — він би
+    // зупинив поточний і вкрав результат, що зламає черговість ходів.
+    // У такому разі показуємо лише fallback (перше взяття) і виходимо.
+    if (g_app.engine_thinking) {
+        std::vector<Move> legal = g_app.board.legal_moves();
+        if (legal.empty()) return;
+        Move best = legal.front();
+        for (const Move& lm : legal) {
+            if (lm.captured != 0) { best = lm; break; }
+        }
+        g_app.hint_from = best.from;
+        g_app.hint_to   = best.to;
+        return;
     }
-    g_app.hint_from = best.from;
-    g_app.hint_to   = best.to;
+
+    // Синхронний «мікро-пошук» рушія на 250 мс. Синхронний — бо
+    // підказка мусить з'явитися миттєво при натисканні кнопки Hint,
+    // а game_tick() викликається лише раз на 50 мс із GTK main loop.
+    // Блокуємо main loop, але не більше ніж на 5 секунд (на випадок
+    // якщо рушій з якихось причин не поверне результат).
+    g_app.engine->set_position(g_app.board.to_fen().c_str());
+    g_app.engine->go(250);
+
+    const int HINT_BUDGET_MS   = 5000;
+    const int HINT_POLL_USLEEP = 10000;  // 10 мс
+    const int HINT_POLL_ITERS  = HINT_BUDGET_MS * 1000 / HINT_POLL_USLEEP;
+    int waited_iters = 0;
+    while (!g_app.engine->has_result() && waited_iters < HINT_POLL_ITERS) {
+        usleep(HINT_POLL_USLEEP);
+        waited_iters++;
+    }
+
+    if (!g_app.engine->has_result()) {
+        // Рушій не вклався — мовчки відміняємо пошук і показуємо
+        // fallback. Не валимо UI, бо кнопка Hint не критична.
+        g_app.engine->stop();
+        std::vector<Move> legal = g_app.board.legal_moves();
+        if (legal.empty()) return;
+        Move best = legal.front();
+        for (const Move& lm : legal) {
+            if (lm.captured != 0) { best = lm; break; }
+        }
+        g_app.hint_from = best.from;
+        g_app.hint_to   = best.to;
+        return;
+    }
+
+    Move m = g_app.engine->take_result();
+    if (m.from >= 0 && m.to >= 0) {
+        g_app.hint_from = m.from;
+        g_app.hint_to   = m.to;
+    } else {
+        // Рушій повернув невалідний хід (наприклад, MoveNone) — fallback.
+        std::vector<Move> legal = g_app.board.legal_moves();
+        if (legal.empty()) return;
+        Move best = legal.front();
+        for (const Move& lm : legal) {
+            if (lm.captured != 0) { best = lm; break; }
+        }
+        g_app.hint_from = best.from;
+        g_app.hint_to   = best.to;
+    }
 }
 
 GameResult game_result() {
