@@ -86,6 +86,19 @@ static void get_user_coords(int tx, int ty, int* ux, int* uy) {
     }
 }
 
+// Geometry of a single bottom-toolbar button at the current rotation.
+// Centralised so draw_toolbar() (renderer) and on_button_press()
+// (hit-test) can't drift apart.
+struct ToolbarGeom { int margin_x, spacing, btn_w; };
+static ToolbarGeom toolbar_geometry(int user_w) {
+    ToolbarGeom g;
+    g.margin_x = 14;
+    g.spacing  = 8;
+    int total_w = user_w - 2 * g.margin_x;
+    g.btn_w    = (total_w - 5 * g.spacing) / 6;
+    return g;
+}
+
 static void draw_capture_target(cairo_t* cr, int sq) {
     int cs = g_app.cell_size;
     int f = sq_file(sq), r = sq_rank(sq);
@@ -161,10 +174,9 @@ static void cairo_rounded_rect(cairo_t* cr, double x, double y, double w, double
 }
 
 static void draw_cairo_button(cairo_t* cr, double x, double y, double w,
-                              double h, const char* text, int is_active,
+                              double h, const char* text,
                               int font_px = MENU_FONT_PX, double radius = 8.0) {
-    // Білий фон (або ледь сірий при натисканні)
-    cairo_set_source_rgb(cr, is_active ? 0.94 : 1.0, is_active ? 0.94 : 1.0, is_active ? 0.94 : 1.0);
+    cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
     cairo_rounded_rect(cr, x, y, w, h, radius);
     cairo_fill_preserve(cr);
 
@@ -238,7 +250,11 @@ static void draw_square_frame(cairo_t* cr, int sq, int line_width) {
     cairo_antialias_t old_aa = cairo_get_antialias(cr);
     cairo_set_antialias(cr, CAIRO_ANTIALIAS_NONE);
 
-    cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
+    // Pick a contrasting stroke: white outline on dark squares, black
+    // outline on light squares — otherwise the frame vanishes into
+    // the grey palette we use for dark squares.
+    bool dark = ((f + r) & 1) == 0;
+    cairo_set_source_rgb(cr, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0, dark ? 1.0 : 0.0);
     cairo_set_line_width(cr, (double)line_width);
     cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT);
     cairo_set_dash(cr, nullptr, 0, 0);
@@ -405,60 +421,22 @@ static void draw_board(cairo_t* cr) {
     }
 }
 
-struct MaterialInfo {
-    int white_score;
-    int black_score;
-    int white_captured_counts[7];
-    int black_captured_counts[7];
-};
-
-static MaterialInfo calculate_material() {
-    MaterialInfo info = { 0, 0, {}, {} };
-    int initial[2][7] = {
-        { 0, 8, 2, 2, 2, 1, 1 }, // White: P, N, B, R, Q, K
-        { 0, 8, 2, 2, 2, 1, 1 }  // Black
-    };
-    int current[2][7] = {};
-    const int val[7] = { 0, 1, 3, 3, 5, 9, 0 };
-
-    for (int sq = 0; sq < 64; ++sq) {
-        int p = g_app.board.piece_at(sq);
-        if (p == 0) continue;
-        PieceColor c = piece_color(p);
-        PieceType  t = piece_type(p);
-        if ((int)t < 7) {
-            current[c][t]++;
-            if (c == WHITE) info.white_score += val[t];
-            else            info.black_score += val[t];
-        }
-    }
-
-    for (int t = PAWN; t <= QUEEN; ++t) {
-        info.white_captured_counts[t] = std::max(0, initial[WHITE][t] - current[WHITE][t]);
-        info.black_captured_counts[t] = std::max(0, initial[BLACK][t] - current[BLACK][t]);
-    }
-
-    return info;
-}
-
 static std::string format_captured_compact(PieceColor captured_color, const int counts[7]) {
-    std::string s = "";
+    std::string s;
     PieceType order[] = { QUEEN, ROOK, BISHOP, KNIGHT, PAWN };
-    
+
     for (PieceType t : order) {
         int n = counts[t];
         if (n <= 0) continue;
         const char* g = (captured_color == WHITE) ? piece_glyph_outline(t) : piece_glyph_solid(t);
-        
-        for (int i = 0; i < n; ++i) {
-            s += g;
-        }
+
+        for (int i = 0; i < n; ++i) s += g;
         s += " ";
     }
     return s;
 }
 
-static void draw_player_card(cairo_t* cr, PieceColor side, int y0, int h, int user_w, const MaterialInfo& mat) {
+static void draw_player_card(cairo_t* cr, PieceColor side, int y0, int h, int user_w) {
     int margin_x = 16;
     double center_y = y0 + h / 2.0;
 
@@ -483,8 +461,8 @@ static void draw_player_card(cairo_t* cr, PieceColor side, int y0, int h, int us
     }
     draw_cairo_text(cr, name_buf, margin_x + 12, center_y, 22, 1, 0, TEXT_DARK);
 
-    int adv = (side == WHITE) ? (mat.white_score - mat.black_score)
-                              : (mat.black_score - mat.white_score);
+    int adv = (side == WHITE) ? (g_app.mat_white_score - g_app.mat_black_score)
+                              : (g_app.mat_black_score - g_app.mat_white_score);
 
     double right_pos = user_w - margin_x - 12;
 
@@ -499,13 +477,14 @@ static void draw_player_card(cairo_t* cr, PieceColor side, int y0, int h, int us
     }
 
     PieceColor victim_color = (PieceColor)(1 - side);
-    const int* counts = (victim_color == WHITE) ? mat.white_captured_counts : mat.black_captured_counts;
+    const int* counts = (victim_color == WHITE) ? g_app.mat_white_captured
+                                                : g_app.mat_black_captured;
     std::string captured_str = format_captured_compact(victim_color, counts);
 
     if (!captured_str.empty()) {
         PangoLayout* lay = pango_cairo_create_layout(cr);
         pango_layout_set_text(lay, captured_str.c_str(), -1);
-        
+
         PangoFontDescription* desc = pango_font_description_from_string("Sans Bold 20");
         pango_layout_set_font_description(lay, desc);
         pango_font_description_free(desc);
@@ -555,7 +534,7 @@ static void draw_status_bar(cairo_t* cr, int win_w, int bar_y, int bar_h) {
 
 static void draw_settings_menu(cairo_t* cr, int user_w, int user_h) {
     double box_w = (g_app.rotation == 90 || g_app.rotation == 270) ? 660.0 : 580.0;
-    double box_h = 420.0;
+    double box_h = 530.0;
     double box_x = (user_w - box_w) / 2.0;
     double box_y = (user_h - box_h) / 2.0;
     double btn_w = box_w - 48.0;
@@ -569,13 +548,13 @@ static void draw_settings_menu(cairo_t* cr, int user_w, int user_h) {
     cairo_stroke(cr);
 
     draw_cairo_text(cr, "Settings", pad_x + 6, box_y + 30, 22, 1, 0, TEXT_DARK);
-    
-    draw_cairo_button(cr, box_x + box_w - 60, box_y + 12, 44, 36, "✕", 0, 18, 8.0);
+
+    draw_cairo_button(cr, box_x + box_w - 64, box_y + 12, 48, 52, "✕", 22, 10.0);
 
     cairo_set_source_rgb(cr, 0.80, 0.80, 0.80);
     cairo_set_line_width(cr, 1.0);
-    cairo_move_to(cr, box_x + 16, box_y + 54);
-    cairo_line_to(cr, box_x + box_w - 16, box_y + 54);
+    cairo_move_to(cr, box_x + 16, box_y + 70);
+    cairo_line_to(cr, box_x + box_w - 16, box_y + 70);
     cairo_stroke(cr);
 
     char label[96];
@@ -584,28 +563,26 @@ static void draw_settings_menu(cairo_t* cr, int user_w, int user_h) {
                           : (g_app.mode == MODE_EVE) ? "GNU Chess vs GNU Chess"
                           :                              "Hot-seat (PvP)";
     std::snprintf(label, sizeof(label), "Mode:  %s", mode_str);
-    draw_cairo_button(cr, pad_x, box_y + 68, btn_w, 48, label, 0, 20);
+    draw_cairo_button(cr, pad_x, box_y + 86, btn_w, 76, label, 22);
 
     const char* side_str = (g_app.human_side == WHITE) ? "White" : "Black";
     std::snprintf(label, sizeof(label), "You play:  %s", side_str);
-    draw_cairo_button(cr, pad_x, box_y + 126, btn_w, 48, label, 0, 20);
+    draw_cairo_button(cr, pad_x, box_y + 168, btn_w, 76, label, 22);
 
     std::snprintf(label, sizeof(label), "Skill level:  %d / 20", g_app.skill_level);
-    draw_cairo_button(cr, pad_x, box_y + 184, btn_w, 48, label, 0, 20);
+    draw_cairo_button(cr, pad_x, box_y + 250, btn_w, 76, label, 22);
 
     std::snprintf(label, sizeof(label), "Think time:  %d ms", g_app.think_ms);
-    draw_cairo_button(cr, pad_x, box_y + 242, btn_w, 48, label, 0, 20);
+    draw_cairo_button(cr, pad_x, box_y + 332, btn_w, 76, label, 22);
 
     double act_w = (btn_w - 12.0) / 2.0;
-    draw_cairo_button(cr, pad_x, box_y + 308, act_w, 52, "New game", 0, 21);
-    draw_cairo_button(cr, pad_x + act_w + 12.0, box_y + 308, act_w, 52, "Exit", 0, 21);
+    draw_cairo_button(cr, pad_x, box_y + 416, act_w, 76, "New game", 22);
+    draw_cairo_button(cr, pad_x + act_w + 12.0, box_y + 416, act_w, 76, "Exit", 22);
 }
 
 
 static void draw_toolbar(cairo_t* cr, int user_w) {
-    int margin_x = 14, spacing = 8;
-    int total_w  = user_w - 2 * margin_x;
-    int btn_w    = (total_w - 5 * spacing) / 6;
+    ToolbarGeom g = toolbar_geometry(user_w);
     int btn_h    = g_app.toolbar_h;
     int btn_y    = g_app.toolbar_y0;
     double corner_radius = 10.0;
@@ -616,15 +593,15 @@ static void draw_toolbar(cairo_t* cr, int user_w) {
 
     cairo_set_source_rgb(cr, 0.75, 0.75, 0.75);
     cairo_set_line_width(cr, 1.0);
-    cairo_move_to(cr, margin_x, btn_y - 12);
-    cairo_line_to(cr, user_w - margin_x, btn_y - 12);
+    cairo_move_to(cr, g.margin_x, btn_y - 12);
+    cairo_line_to(cr, user_w - g.margin_x, btn_y - 12);
     cairo_stroke(cr);
 
     for (int i = 0; i < 6; ++i) {
-        int btn_x = margin_x + i * (btn_w + spacing);
+        int btn_x = g.margin_x + i * (g.btn_w + g.spacing);
 
         cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
-        cairo_rounded_rect(cr, btn_x, btn_y, btn_w, btn_h, corner_radius);
+        cairo_rounded_rect(cr, btn_x, btn_y, g.btn_w, btn_h, corner_radius);
         cairo_fill_preserve(cr);
 
         cairo_set_source_rgb(cr, 0.30, 0.30, 0.30);
@@ -632,38 +609,32 @@ static void draw_toolbar(cairo_t* cr, int user_w) {
         cairo_stroke(cr);
 
         draw_cairo_text(cr, labels[i],
-                        btn_x + btn_w / 2.0,
+                        btn_x + g.btn_w / 2.0,
                         btn_y + btn_h / 2.0,
                         22, 1, 1, TEXT_DARK);
     }
 }
 
-static int g_top_bar_y    = 0;
-static int g_top_bar_h    = 50;
-static int g_bottom_bar_y = 0;
-static int g_bottom_bar_h = 50;
-static int g_moves_box_y  = 0;
-static int g_moves_box_h  = 0;
 static int g_status_bar_h = 50;
 
 static void compute_layout(int win_w, int win_h) {
     int user_w = (g_app.rotation == 90 || g_app.rotation == 270) ? win_h : win_w;
     int user_h = (g_app.rotation == 90 || g_app.rotation == 270) ? win_w : win_h;
 
-    g_top_bar_h     = 50;
-    g_bottom_bar_h  = 50;
-    g_status_bar_h  = 50;
-    g_app.toolbar_h = 76;
-    const int spacing = 10;
+    g_app.top_card_h     = 50;
+    g_app.bottom_card_h  = 50;
+    g_status_bar_h       = 50;
+    g_app.toolbar_h      = 76;
+    const int spacing    = 10;
 
     g_app.toolbar_y0 = user_h - g_app.toolbar_h - 14;
     g_app.status_y0  = g_app.toolbar_y0 - g_status_bar_h - spacing;
 
-    g_top_bar_y = spacing + 4;
+    g_app.top_card_y = spacing + 4;
 
     int min_box_h = 60;
-    int avail_h = (g_app.status_y0 - spacing) - (g_top_bar_y + g_top_bar_h + spacing)
-                  - g_bottom_bar_h - spacing - min_box_h - spacing - 24;
+    int avail_h = (g_app.status_y0 - spacing) - (g_app.top_card_y + g_app.top_card_h + spacing)
+                  - g_app.bottom_card_h - spacing - min_box_h - spacing - 24;
     int avail_w = user_w - 56;
 
     int cs = std::max(10, std::min(avail_w / 8, avail_h / 8));
@@ -671,13 +642,13 @@ static void compute_layout(int win_w, int win_h) {
 
     int board_px = cs * 8;
     g_app.board_x0 = (user_w - board_px) / 2 + 12;
-    g_app.board_y0 = g_top_bar_y + g_top_bar_h + spacing;
+    g_app.board_y0 = g_app.top_card_y + g_app.top_card_h + spacing;
 
-    g_bottom_bar_y = g_app.board_y0 + board_px + 28;
+    g_app.bottom_card_y = g_app.board_y0 + board_px + 28;
 
-    g_moves_box_y = g_bottom_bar_y + g_bottom_bar_h + spacing;
-    g_moves_box_h = (g_app.status_y0 - spacing) - g_moves_box_y;
-    if (g_moves_box_h < 30) g_moves_box_h = 30;
+    g_app.moves_box_y = g_app.bottom_card_y + g_app.bottom_card_h + spacing;
+    g_app.moves_box_h = (g_app.status_y0 - spacing) - g_app.moves_box_y;
+    if (g_app.moves_box_h < 30) g_app.moves_box_h = 30;
 }
 
 gboolean on_expose(GtkWidget* w, GdkEventExpose* e, gpointer data) {
@@ -687,6 +658,10 @@ gboolean on_expose(GtkWidget* w, GdkEventExpose* e, gpointer data) {
     int win_w = (w->allocation.width > 200) ? w->allocation.width : fb_w;
     int win_h = (w->allocation.height > 200) ? w->allocation.height : fb_h;
 
+    // Recompute geometry on every frame: cheap (a handful of integer
+    // ops), and it guarantees cell_size is correct even on the very
+    // first expose (which can fire before configure-event when the
+    // allocation hasn't stabilised yet on the Kindle's framebuffer).
     compute_layout(win_w, win_h);
 
     cairo_t* cr = gdk_cairo_create(w->window);
@@ -714,19 +689,20 @@ gboolean on_expose(GtkWidget* w, GdkEventExpose* e, gpointer data) {
         cairo_rotate(cr, M_PI);
     }
 
-    MaterialInfo mat = calculate_material();
     PieceColor opponent_side = (PieceColor)(1 - g_app.human_side);
 
-    draw_player_card(cr, opponent_side, g_top_bar_y, g_top_bar_h, user_w, mat);
+    draw_player_card(cr, opponent_side,
+                     g_app.top_card_y, g_app.top_card_h, user_w);
 
-    draw_moves_box(cr, user_w, g_moves_box_y, g_moves_box_h);
+    draw_moves_box(cr, user_w, g_app.moves_box_y, g_app.moves_box_h);
 
     draw_board(cr);
 
-    draw_player_card(cr, g_app.human_side, g_bottom_bar_y, g_bottom_bar_h, user_w, mat);
+    draw_player_card(cr, g_app.human_side,
+                     g_app.bottom_card_y, g_app.bottom_card_h, user_w);
 
     draw_status_bar(cr, user_w, g_app.status_y0, g_status_bar_h);
-    
+
     if (!g_app.settings_open) {
         draw_toolbar(cr, user_w);
     }
@@ -762,7 +738,7 @@ static int hit_test_settings(int ux, int uy) {
     int user_h = (g_app.rotation == 90 || g_app.rotation == 270) ? win_w : win_h;
 
     double box_w = (g_app.rotation == 90 || g_app.rotation == 270) ? 660.0 : 580.0;
-    double box_h = 420.0;
+    double box_h = 530.0;
     double box_x = (user_w - box_w) / 2.0;
     double box_y = (user_h - box_h) / 2.0;
     double btn_w = box_w - 48.0;
@@ -772,17 +748,17 @@ static int hit_test_settings(int ux, int uy) {
         return ux >= bx && ux <= bx + bw && uy >= by && uy <= by + bh;
     };
 
-    if (inside(box_x + box_w - 60, box_y + 12, 44, 36)) return 1;
+    if (inside(box_x + box_w - 64, box_y + 12, 48, 52)) return 1;
     if (ux < box_x || ux > box_x + box_w || uy < box_y || uy > box_y + box_h) return 1;
 
-    if (inside(pad_x, box_y + 68, btn_w, 48)) return 2;  // Mode
-    if (inside(pad_x, box_y + 126, btn_w, 48)) return 3; // Side
-    if (inside(pad_x, box_y + 184, btn_w, 48)) return 4; // Skill
-    if (inside(pad_x, box_y + 242, btn_w, 48)) return 5; // Think time
+    if (inside(pad_x, box_y + 86,  btn_w, 76)) return 2;  // Mode
+    if (inside(pad_x, box_y + 168, btn_w, 76)) return 3; // Side
+    if (inside(pad_x, box_y + 250, btn_w, 76)) return 4; // Skill
+    if (inside(pad_x, box_y + 332, btn_w, 76)) return 5; // Think time
 
     double act_w = (btn_w - 12.0) / 2.0;
-    if (inside(pad_x, box_y + 308, act_w, 52)) return 6;                 // New game
-    if (inside(pad_x + act_w + 12.0, box_y + 308, act_w, 52)) return 7; // Exit
+    if (inside(pad_x, box_y + 416, act_w, 76)) return 6;                 // New game
+    if (inside(pad_x + act_w + 12.0, box_y + 416, act_w, 76)) return 7; // Exit
 
     return 0;
 }
@@ -856,12 +832,11 @@ gboolean on_button_press(GtkWidget* widget, GdkEventButton* event, gpointer data
         int win_w = (g_app.da && g_app.da->allocation.width  > 200) ? g_app.da->allocation.width  : fb_w;
         int win_h = (g_app.da && g_app.da->allocation.height > 200) ? g_app.da->allocation.height : fb_h;
         int user_w = (g_app.rotation == 90 || g_app.rotation == 270) ? win_h : win_w;
-        int margin_x = 14, spacing = 8;
-        int total_w  = user_w - 2 * margin_x;
-        int btn_w    = (total_w - 5 * spacing) / 6;
+        ToolbarGeom g = toolbar_geometry(user_w);
 
-        if (ux >= margin_x && ux <= user_w - margin_x) {
-            int btn_idx = (ux - margin_x) / (btn_w + spacing);
+        if (ux >= g.margin_x && ux <= user_w - g.margin_x) {
+            int btn_idx = (ux - g.margin_x) / (g.btn_w + g.spacing);
+            if (btn_idx < 0 || btn_idx > 5) return TRUE;
             switch (btn_idx) {
                 case 0: game_undo(); break;
                 case 1: game_request_hint(); break;

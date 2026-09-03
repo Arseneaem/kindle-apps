@@ -34,6 +34,51 @@ struct HistoryEntry {
 };
 std::vector<HistoryEntry> g_history;
 
+// --- Material evaluation cache ------------------------------------------
+// The renderer (draw_player_card, draw_moves_box) reads the captured-
+// piece counts and the score difference on every expose. Recomputing
+// from scratch (scan 64 squares) each frame is cheap but pointless —
+// the material only changes when make()/unmake() runs, which is
+// exactly when game.cpp knows. Refresh in lockstep with the board.
+
+// Material value table indexed by PieceType (NO_PIECE..KING = 0..6).
+// KING is listed as 0 because it can't be captured — both sides start
+// with one and it's never a piece on the captured list.
+constexpr int PIECE_VALUE[7] = { 0, 1, 3, 3, 5, 9, 0 };
+
+void refresh_material_cache() {
+    const int initial[2][7] = {
+        // PAWN N B R Q K — both sides start with the same army.
+        { 0, 8, 2, 2, 2, 1, 1 },
+        { 0, 8, 2, 2, 2, 1, 1 }
+    };
+    int current[2][7] = {};
+
+    for (int sq = 0; sq < 64; ++sq) {
+        int p = g_app.board.piece_at(sq);
+        if (p == 0) continue;
+        PieceColor c = piece_color(p);
+        PieceType  t = piece_type(p);
+        if ((int)t < 7) {
+            current[c][t]++;
+        }
+    }
+
+    g_app.mat_white_score = 0;
+    g_app.mat_black_score = 0;
+    for (int c = 0; c < 2; ++c) {
+        for (int t = PAWN; t <= KING; ++t) {
+            if (t != KING) {
+                if (c == WHITE) g_app.mat_white_score += current[c][t] * PIECE_VALUE[t];
+                else            g_app.mat_black_score += current[c][t] * PIECE_VALUE[t];
+            }
+            int cap = initial[c][t] - current[c][t];
+            if      (c == WHITE) g_app.mat_white_captured[t] = (cap > 0) ? cap : 0;
+            else                 g_app.mat_black_captured[t] = (cap > 0) ? cap : 0;
+        }
+    }
+}
+
 // --- Timing helpers -------------------------------------------------------
 // game_tick() debounces back-to-back engine moves in EVE mode so the
 // user can see the position on the e-ink display before the next
@@ -112,6 +157,7 @@ bool apply_engine_result() {
 
     UndoInfo u = g_app.board.make(chosen);
     g_history.push_back({chosen, u});
+    refresh_material_cache();
     g_app.hint_from = g_app.hint_to = -1;
     g_app.last_from   = chosen.from;
     g_app.last_to     = chosen.to;
@@ -182,6 +228,8 @@ void game_init() {
         g_app.engine->set_position(g_app.board.to_fen().c_str());
     }
 
+    refresh_material_cache();
+
     // Діагностика: початкова позиція + конфігурація сесії.
     std::fprintf(stderr,
         "\n[CHESS-INIT] New session | mode=%d (%s) | human_side=%s | "
@@ -229,6 +277,7 @@ bool game_apply_human_move(const Move& m) {
 
     UndoInfo u = g_app.board.make(chosen);
     g_history.push_back({chosen, u});
+    refresh_material_cache();
     g_app.hint_from = g_app.hint_to = -1;
     g_app.selected_sq   = -1;
     g_app.last_from     = chosen.from;
@@ -333,6 +382,7 @@ bool game_undo() {
         g_app.last_from = g_app.last_to = -1;
     }
 
+    refresh_material_cache();
     g_app.result = GAME_PLAYING;
     g_app.selected_sq = -1;
     g_app.hint_from = g_app.hint_to = -1;
@@ -365,16 +415,26 @@ void game_request_hint() {
     g_app.hint_to   = best.to;
 }
 
-// Форматування ходу із символами шахових фігур
-static std::string format_move_figurine(const HistoryEntry& entry) {
+// Castle destination squares by algebraic file (g1/g8 = king side,
+// c1/c8 = queen side). Board indexing: 0=a1, 1=b1, ..., 7=h1, ..., 63=h8.
+constexpr int SQ_G1 = 6,  SQ_C1 = 2;
+constexpr int SQ_G8 = 62, SQ_C8 = 58;
+
+namespace {
+
+// Format a single half-move as SAN with Unicode chess glyphs (♔♕ etc.).
+// Pawn moves use just the destination square ("e4"); piece moves
+// prepend the glyph ("♘f3"); captures get "x"; pawn captures get the
+// origin file ("♟xe5"); promotions append "=Q".
+std::string format_move_figurine(const HistoryEntry& entry) {
     const Move& m = entry.m;
     if (m.is_castle) {
-        if (m.to == 6 || m.to == 62) return "O-O";
-        if (m.to == 2 || m.to == 58) return "O-O-O";
+        if (m.to == SQ_G1 || m.to == SQ_G8) return "O-O";
+        if (m.to == SQ_C1 || m.to == SQ_C8) return "O-O-O";
     }
     PieceColor c = piece_color(m.piece);
     PieceType  t = piece_type(m.piece);
-    std::string s = "";
+    std::string s;
 
     switch (t) {
         case KNIGHT: s += (c == WHITE) ? "♘" : "♞"; break;
@@ -382,48 +442,47 @@ static std::string format_move_figurine(const HistoryEntry& entry) {
         case ROOK:   s += (c == WHITE) ? "♖" : "♜"; break;
         case QUEEN:  s += (c == WHITE) ? "♕" : "♛"; break;
         case KING:   s += (c == WHITE) ? "♔" : "♚"; break;
-        default:     break; // Пішаки за стандартом SAN пишуться без значка (e4, d5)
+        default:     break; // Pawns have no prefix glyph in SAN.
     }
 
     if (m.captured != 0 || m.is_ep) {
-        if (t == PAWN) {
-            s += (char)('a' + sq_file(m.from));
-        }
+        if (t == PAWN) s += (char)('a' + sq_file(m.from));
         s += "x";
     }
     s += sq_name(m.to);
-    
-    // Перетворення пішака (Promotion)
+
     if (m.promotion != 0) {
-        PieceColor promo_c = piece_color(m.promotion);
-        PieceType  promo_t = piece_type(m.promotion);
+        PieceColor pc = piece_color(m.promotion);
+        PieceType  pt = piece_type(m.promotion);
         s += "=";
-        switch (promo_t) {
-            case QUEEN:  s += (promo_c == WHITE) ? "♕" : "♛"; break;
-            case ROOK:   s += (promo_c == WHITE) ? "♖" : "♜"; break;
-            case BISHOP: s += (promo_c == WHITE) ? "♗" : "♝"; break;
-            case KNIGHT: s += (promo_c == WHITE) ? "♘" : "♞"; break;
+        switch (pt) {
+            case QUEEN:  s += (pc == WHITE) ? "♕" : "♛"; break;
+            case ROOK:   s += (pc == WHITE) ? "♖" : "♜"; break;
+            case BISHOP: s += (pc == WHITE) ? "♗" : "♝"; break;
+            case KNIGHT: s += (pc == WHITE) ? "♘" : "♞"; break;
             default: break;
         }
     }
     return s;
 }
 
+}  // namespace
+
 std::string game_get_moves_log() {
     if (g_history.empty()) return "Game started — White to move";
 
-    int total = (int)g_history.size();
-    int max_halfmoves = 24;
-    int start_idx = 0;
-    std::string res = "";
+    const int max_halfmoves = 24;
+    int total  = (int)g_history.size();
+    int start  = 0;
+    std::string res;
 
     if (total > max_halfmoves) {
-        start_idx = total - max_halfmoves;
-        if (start_idx % 2 != 0) start_idx--;
+        start = total - max_halfmoves;
+        if (start % 2 != 0) start--;
         res = "... ";
     }
 
-    for (int i = start_idx; i < total; ++i) {
+    for (int i = start; i < total; ++i) {
         int move_num = (i / 2) + 1;
         if (i % 2 == 0) {
             if (!res.empty() && res != "... ") res += "   ";

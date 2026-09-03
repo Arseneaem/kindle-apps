@@ -68,8 +68,27 @@ struct AppState {
     int           board_x0 = 0, board_y0 = 0; // top-left of the 8x8 board
     int           cell_size = 0;             // pixels per square
     int           status_y0 = 0;             // top of the status bar
-    int           toolbar_y0        = 0;      // верх панелі швидкого доступу
-    int           toolbar_h         = 80;     // висота панелі кнопок
+    int           toolbar_y0        = 0;      // top of the bottom toolbar
+    int           toolbar_h         = 76;     // height of the toolbar buttons
+
+    // --- Top/bottom player cards and the moves-log box (computed in
+    //     compute_layout() alongside the rest of the geometry). The
+    //     renderer reads these on every expose; they're cheap because
+    //     they're integers, not objects. -------------------------------
+    int           top_card_y        = 0;
+    int           top_card_h        = 50;
+    int           bottom_card_y     = 0;
+    int           bottom_card_h     = 50;
+    int           moves_box_y       = 0;
+    int           moves_box_h       = 0;
+
+    // --- Cached material evaluation (see ui_renderer for definition).
+    //     Refreshed in game.cpp after every make/unmake so the renderer
+    //     doesn't have to rescan the board every frame. -------------
+    int           mat_white_score   = 39;     // starting material
+    int           mat_black_score   = 39;
+    int           mat_white_captured[7] = {}; // counts by piece type (PAWN..QUEEN)
+    int           mat_black_captured[7] = {};
 
     // --- EPDC throttler + auto-clean counter --------------------------
     // EPDC_MIN_INTERVAL_MS захищає контролер i.MX6 EPDC від колізій хвиль
