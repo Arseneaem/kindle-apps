@@ -36,17 +36,32 @@ static void draw_cairo_text(cairo_t* cr, const char* text, double x, double y, i
     g_object_unref(layout);
 }
 
-static void draw_cairo_button(cairo_t* cr, double x, double y, double w, double h, const char* text, int is_active) {
-    cairo_set_source_rgb(cr, is_active ? 0.0 : 1.0, is_active ? 0.0 : 1.0, is_active ? 0.0 : 1.0);
-    cairo_rectangle(cr, x, y, w, h);
+static void cairo_rounded_rect(cairo_t* cr, double x, double y, double w, double h, double r) {
+    if (r <= 0.0) {
+        cairo_rectangle(cr, x, y, w, h);
+        return;
+    }
+    cairo_new_sub_path(cr);
+    cairo_arc(cr, x + w - r, y + r,     r, -M_PI / 2.0, 0.0);
+    cairo_arc(cr, x + w - r, y + h - r, r, 0.0,           M_PI / 2.0);
+    cairo_arc(cr, x + r,     y + h - r, r, M_PI / 2.0, M_PI);
+    cairo_arc(cr, x + r,     y + r,     r, M_PI,       3.0 * M_PI / 2.0);
+    cairo_close_path(cr);
+}
+
+static void draw_cairo_button(cairo_t* cr, double x, double y, double w, double h, const char* text, int is_active, double radius = 10.0, int font_px = 22) {
+    // Білий фон (або ледь сірий при is_active), темно-сіра рамка —
+    // такий самий стиль як у chess/ui_renderer.cpp, щоб обидва
+    // застосунки мали однаковий візуал кнопок.
+    cairo_set_source_rgb(cr, is_active ? 0.94 : 1.0, is_active ? 0.94 : 1.0, is_active ? 0.94 : 1.0);
+    cairo_rounded_rect(cr, x, y, w, h, radius);
     cairo_fill_preserve(cr);
 
-    cairo_set_source_rgb(cr, is_active ? 1.0 : 0.0, is_active ? 1.0 : 0.0, is_active ? 1.0 : 0.0);
-    cairo_set_line_width(cr, 3.0);
+    cairo_set_source_rgb(cr, 0.30, 0.30, 0.30);
+    cairo_set_line_width(cr, 2.0);
     cairo_stroke(cr);
 
-    cairo_set_source_rgb(cr, is_active ? 1.0 : 0.0, is_active ? 1.0 : 0.0, is_active ? 1.0 : 0.0);
-    draw_cairo_text(cr, text, x + w / 2.0, y + h / 2.0, 18, 1, 1);
+    draw_cairo_text(cr, text, x + w / 2.0, y + h / 2.0, font_px, 1, 1);
 }
 
 static void get_user_coords(int tx, int ty, int* ux, int* uy) {
@@ -171,62 +186,87 @@ gboolean on_expose(GtkWidget* w, GdkEventExpose* e, gpointer data) {
         user_w = win_w; user_h = win_h;
     }
 
-    // 3. Плаваюча кнопка [ ☰ ]
+    // 3. Плаваюча кнопка [ ☰ ] — заокруглений квадрат з трьома
+    // горизонтальними рисками, у тому ж візуальному стилі, що й
+    // кнопки в chess/ui_renderer.cpp (білий фон, темно-сіра рамка).
     if (g_app.button_visible && !g_app.menu_open) {
         g_app.btn_ux = std::max(10, std::min(g_app.btn_ux, user_w - g_app.btn_size - 10));
         g_app.btn_uy = std::max(10, std::min(g_app.btn_uy, user_h - g_app.btn_size - 10));
 
         cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
-        cairo_rectangle(cr, g_app.btn_ux, g_app.btn_uy, g_app.btn_size, g_app.btn_size);
+        cairo_rounded_rect(cr, g_app.btn_ux, g_app.btn_uy,
+                           g_app.btn_size, g_app.btn_size, 10.0);
         cairo_fill_preserve(cr);
 
-        cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
-        cairo_set_line_width(cr, 3.0);
+        cairo_set_source_rgb(cr, 0.30, 0.30, 0.30);
+        cairo_set_line_width(cr, 2.0);
         cairo_stroke(cr);
 
-        cairo_set_line_width(cr, 5.0);
+        cairo_set_line_width(cr, 4.0);
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
         double line_w = 40.0;
         double start_x = g_app.btn_ux + (g_app.btn_size - line_w) / 2.0;
         double end_x = start_x + line_w;
+        double cy0 = g_app.btn_uy + g_app.btn_size / 2.0 - 17.0;
+        double dy  = 17.0;
 
-        cairo_move_to(cr, start_x, g_app.btn_uy + 18); cairo_line_to(cr, end_x, g_app.btn_uy + 18); cairo_stroke(cr);
-        cairo_move_to(cr, start_x, g_app.btn_uy + 35); cairo_line_to(cr, end_x, g_app.btn_uy + 35); cairo_stroke(cr);
-        cairo_move_to(cr, start_x, g_app.btn_uy + 52); cairo_line_to(cr, end_x, g_app.btn_uy + 52); cairo_stroke(cr);
+        cairo_move_to(cr, start_x, cy0);            cairo_line_to(cr, end_x, cy0);            cairo_stroke(cr);
+        cairo_move_to(cr, start_x, cy0 + dy);       cairo_line_to(cr, end_x, cy0 + dy);       cairo_stroke(cr);
+        cairo_move_to(cr, start_x, cy0 + 2 * dy);   cairo_line_to(cr, end_x, cy0 + 2 * dy);   cairo_stroke(cr);
+
+        cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT);
     }
 
-    // 4. Модальне вікно меню
+    // 4. Модальне вікно меню — геометрія і стилістика запозичені з
+    // chess/ui_renderer.cpp, щоб обидва застосунки мали однаковий
+    // вигляд налаштувань. Кнопки 76 px (як toolbar у chess), рамка
+    // 2.0 px замість 4.0, заокруглені кути r=12 на боксі.
     if (g_app.menu_open) {
-        double box_w = (g_app.rotation == 90 || g_app.rotation == 270) ? 680.0 : 580.0;
-        double box_h = 480.0;
+        double box_w = (g_app.rotation == 90 || g_app.rotation == 270) ? 660.0 : 580.0;
+        double box_h = 640.0;
         double box_x = (user_w - box_w) / 2.0;
         double box_y = (user_h - box_h) / 2.0;
 
         cairo_set_source_rgb(cr, 1.0, 1.0, 1.0);
-        cairo_rectangle(cr, box_x, box_y, box_w, box_h);
+        cairo_rounded_rect(cr, box_x, box_y, box_w, box_h, 12.0);
         cairo_fill_preserve(cr);
 
-        cairo_set_source_rgb(cr, 0.0, 0.0, 0.0);
-        cairo_set_line_width(cr, 4.0);
+        cairo_set_source_rgb(cr, 0.30, 0.30, 0.30);
+        cairo_set_line_width(cr, 2.5);
         cairo_stroke(cr);
 
-        draw_cairo_text(cr, "SETTINGS", box_x + 30, box_y + 36, 20, 1, 0);
-        draw_cairo_button(cr, box_x + box_w - 75, box_y + 15, 45, 42, "X", 0);
+        draw_cairo_text(cr, "Settings", box_x + 30, box_y + 30, 22, 1, 0);
+        draw_cairo_button(cr, box_x + box_w - 64, box_y + 12, 48, 52, "✕", 0, 10.0, 22);
 
-        double btn_w = box_w - 60.0;
-        draw_cairo_button(cr, box_x + 30, box_y + 70,  btn_w, 52, g_app.is_ready ? "Connected (Reconnect)" : "Connect", g_app.is_ready);
+        cairo_set_source_rgb(cr, 0.80, 0.80, 0.80);
+        cairo_set_line_width(cr, 1.0);
+        cairo_move_to(cr, box_x + 16, box_y + 70);
+        cairo_line_to(cr, box_x + box_w - 16, box_y + 70);
+        cairo_stroke(cr);
+
+        double btn_w = box_w - 48.0;
+        draw_cairo_button(cr, box_x + 24, box_y + 86,  btn_w, 76,
+                          g_app.is_ready ? "Connected (Reconnect)" : "Connect",
+                          g_app.is_ready);
 
         char mode_str[64];
         sprintf(mode_str, "Mode: %s", g_app.fast_mode ? "Fast (A2)" : "Quality (GC16)");
-        draw_cairo_button(cr, box_x + 30, box_y + 136, btn_w, 52, mode_str, g_app.fast_mode);
+        draw_cairo_button(cr, box_x + 24, box_y + 174, btn_w, 76, mode_str, g_app.fast_mode);
 
-        draw_cairo_button(cr, box_x + 30, box_y + 202, btn_w, 52, get_contrast_mode_name(g_app.contrast_mode), (g_app.contrast_mode != CONTRAST_NORMAL));
+        draw_cairo_button(cr, box_x + 24, box_y + 262, btn_w, 76,
+                          get_contrast_mode_name(g_app.contrast_mode),
+                          (g_app.contrast_mode != CONTRAST_NORMAL));
 
         char rot_str[64];
-        sprintf(rot_str, "Rotate: %s", (g_app.rotation == 90) ? "90° (Landscape)" : (g_app.rotation == 270) ? "270° (Landscape)" : (g_app.rotation == 0) ? "0° (Portrait)" : "180° (Portrait)");
-        draw_cairo_button(cr, box_x + 30, box_y + 268, btn_w, 52, rot_str, 0);
+        sprintf(rot_str, "Rotate: %s",
+                (g_app.rotation == 90)  ? "90° (Landscape)" :
+                (g_app.rotation == 270) ? "270° (Landscape)" :
+                (g_app.rotation == 0)   ? "0° (Portrait)"   : "180° (Portrait)");
+        draw_cairo_button(cr, box_x + 24, box_y + 350, btn_w, 76, rot_str, 0);
 
-        draw_cairo_button(cr, box_x + 30, box_y + 334, btn_w, 52, "Refresh Screen", 0);
-        draw_cairo_button(cr, box_x + 30, box_y + 400, btn_w, 52, "Exit", 0);
+        draw_cairo_button(cr, box_x + 24, box_y + 438, btn_w, 76, "Refresh Screen", 0);
+
+        draw_cairo_button(cr, box_x + 24, box_y + 526, btn_w, 76, "Exit", 0);
     }
 
     cairo_restore(cr);
@@ -257,14 +297,14 @@ gboolean on_button_press(GtkWidget* widget, GdkEventButton* event, gpointer data
     int user_w = (g_app.rotation == 90 || g_app.rotation == 270) ? win_h : win_w;
     int user_h = (g_app.rotation == 90 || g_app.rotation == 270) ? win_w : win_h;
 
-    double box_w = (g_app.rotation == 90 || g_app.rotation == 270) ? 680.0 : 580.0;
-    double box_h = 480.0;
+    double box_w = (g_app.rotation == 90 || g_app.rotation == 270) ? 660.0 : 580.0;
+    double box_h = 640.0;
     double box_x = (user_w - box_w) / 2.0;
     double box_y = (user_h - box_h) / 2.0;
-    double btn_w = box_w - 60.0;
+    double btn_w = box_w - 48.0;
 
     if (g_app.menu_open) {
-        if ((ux >= box_x + box_w - 75 && ux <= box_x + box_w - 30 && uy >= box_y + 15 && uy <= box_y + 57) ||
+        if ((ux >= box_x + box_w - 64 && ux <= box_x + box_w - 16 && uy >= box_y + 12 && uy <= box_y + 64) ||
             (ux < box_x || ux > box_x + box_w || uy < box_y || uy > box_y + box_h)) {
             g_app.menu_open = 0;
             show_and_reset_button_timer();
@@ -273,7 +313,7 @@ gboolean on_button_press(GtkWidget* widget, GdkEventButton* event, gpointer data
             return TRUE;
         }
 
-        if (ux >= box_x + 30 && ux <= box_x + 30 + btn_w && uy >= box_y + 70 && uy <= box_y + 122) {
+        if (ux >= box_x + 24 && ux <= box_x + 24 + btn_w && uy >= box_y + 86 && uy <= box_y + 162) {
             vnc_connect();
             g_app.menu_open = 0;
             show_and_reset_button_timer();
@@ -282,7 +322,7 @@ gboolean on_button_press(GtkWidget* widget, GdkEventButton* event, gpointer data
             return TRUE;
         }
 
-        if (ux >= box_x + 30 && ux <= box_x + 30 + btn_w && uy >= box_y + 136 && uy <= box_y + 188) {
+        if (ux >= box_x + 24 && ux <= box_x + 24 + btn_w && uy >= box_y + 174 && uy <= box_y + 250) {
             g_app.fast_mode = !g_app.fast_mode;
             save_settings();
             if (g_app.da) gtk_widget_queue_draw(g_app.da);
@@ -290,7 +330,7 @@ gboolean on_button_press(GtkWidget* widget, GdkEventButton* event, gpointer data
             return TRUE;
         }
 
-        if (ux >= box_x + 30 && ux <= box_x + 30 + btn_w && uy >= box_y + 202 && uy <= box_y + 254) {
+        if (ux >= box_x + 24 && ux <= box_x + 24 + btn_w && uy >= box_y + 262 && uy <= box_y + 338) {
             g_app.contrast_mode = (g_app.contrast_mode + 1) % CONTRAST_MODE_COUNT;
             save_settings();
             if (g_app.da) gtk_widget_queue_draw(g_app.da);
@@ -298,7 +338,7 @@ gboolean on_button_press(GtkWidget* widget, GdkEventButton* event, gpointer data
             return TRUE;
         }
 
-        if (ux >= box_x + 30 && ux <= box_x + 30 + btn_w && uy >= box_y + 268 && uy <= box_y + 320) {
+        if (ux >= box_x + 24 && ux <= box_x + 24 + btn_w && uy >= box_y + 350 && uy <= box_y + 426) {
             if (g_app.rotation == 90) g_app.rotation = 270;
             else if (g_app.rotation == 270) g_app.rotation = 0;
             else if (g_app.rotation == 0) g_app.rotation = 180;
@@ -310,7 +350,7 @@ gboolean on_button_press(GtkWidget* widget, GdkEventButton* event, gpointer data
             return TRUE;
         }
 
-        if (ux >= box_x + 30 && ux <= box_x + 30 + btn_w && uy >= box_y + 334 && uy <= box_y + 386) {
+        if (ux >= box_x + 24 && ux <= box_x + 24 + btn_w && uy >= box_y + 438 && uy <= box_y + 514) {
             g_app.menu_open = 0;
             show_and_reset_button_timer();
             if (g_app.da) gtk_widget_queue_draw(g_app.da);
@@ -318,7 +358,7 @@ gboolean on_button_press(GtkWidget* widget, GdkEventButton* event, gpointer data
             return TRUE;
         }
 
-        if (ux >= box_x + 30 && ux <= box_x + 30 + btn_w && uy >= box_y + 400 && uy <= box_y + 452) {
+        if (ux >= box_x + 24 && ux <= box_x + 24 + btn_w && uy >= box_y + 526 && uy <= box_y + 602) {
             save_settings();
             gtk_main_quit();
             return TRUE;
