@@ -62,7 +62,6 @@ inline const char* piece_name(int p) {
     if (p == 0) return "Empty";
     PieceColor c = piece_color(p);
     PieceType  t = piece_type(p);
-    const char* col = (c == WHITE) ? "White" : "Black";
     switch (t) {
         case PAWN:   return (c == WHITE) ? "White PAWN"   : "Black PAWN";
         case KNIGHT: return (c == WHITE) ? "White KNIGHT" : "Black KNIGHT";

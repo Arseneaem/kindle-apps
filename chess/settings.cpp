@@ -12,7 +12,7 @@
 //   side          0=white, 1=black
 //   skill         0..20
 //   think_ms      positive int
-//   engine        "stockfish" or "gnuchess"
+//   engine        gnuchess
 //   fen           FEN string for last position
 //   show_coords   0 or 1
 

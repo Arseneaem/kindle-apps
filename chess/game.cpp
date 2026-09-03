@@ -21,7 +21,6 @@
 #include <ctime>           // clock_gettime, CLOCK_MONOTONIC
 #include <string>
 #include <vector>
-#include <unistd.h>        // usleep (hint poll loop)
 
 namespace {
 
@@ -204,27 +203,23 @@ void game_new() {
 }
 
 bool game_apply_human_move(const Move& m) {
-    // Reject the move if it's not the human's side. (EVE mode and
-    // PVE mode when it's the engine's turn both reject human input.)
     if (engine_to_move_now()) return false;
 
-    // Validate: the move must be one of legal_moves(). UI builds
-    // candidates from legal_moves_from() so this is normally true,
-    // but we re-check here as a safety net.
     std::vector<Move> legal = g_app.board.legal_moves();
     Move chosen;
     bool found = false;
 
-    // First pass: exact match (from, to, promotion). The UI always
-    // sends the promotion piece the user picked (q/r/b/n) when a
-    // pawn is on the back rank, so this covers every legal move
-    // including promotions. (The earlier code had a second pass that
-    // required lm.promotion==0 && m.promotion==0 — that condition is
-    // impossible to satisfy for a promotion move, so it rejected
-    // every promotion. Removed.)
+    int default_promo = 0;
+    if (piece_type(m.piece) == PAWN) {
+        int to_rank = sq_rank(m.to);
+        if (to_rank == 7 || to_rank == 0) {
+            default_promo = make_piece(g_app.board.side_to_move(), QUEEN);
+        }
+    }
+
     for (const Move& lm : legal) {
-        if (lm.from == m.from && lm.to == m.to &&
-            lm.promotion == m.promotion) {
+        int expected_promo = (m.promotion != 0) ? m.promotion : default_promo;
+        if (lm.from == m.from && lm.to == m.to && lm.promotion == expected_promo) {
             chosen = lm;
             found  = true;
             break;
@@ -239,16 +234,13 @@ bool game_apply_human_move(const Move& m) {
     g_app.last_from     = chosen.from;
     g_app.last_to       = chosen.to;
 
-    // Діагностика: повідомити про хід людини + намалювати дошку.
     std::fprintf(stderr,
-        "[CHESS-MOVE] Human executed: %s -> %s\n",
-        sq_name(chosen.from).c_str(), sq_name(chosen.to).c_str());
+        "[CHESS-MOVE] Human executed: %s -> %s%s\n",
+        sq_name(chosen.from).c_str(), sq_name(chosen.to).c_str(),
+        chosen.promotion ? " (Promoted to Queen)" : "");
     std::fflush(stderr);
     g_app.board.print_ascii_board();
 
-    // Один реальний хід = один інкремент лічильника auto-clean. Без
-    // цього counter простоюємо і GC16 не запуститься; або навпаки —
-    // наростає без прив'язки до ходів, якщо лічити в on_expose.
     g_app.partial_counter++;
     if (g_app.partial_counter >= g_app.AUTO_CLEAN_LIMIT) {
         hardware_refresh_full();
@@ -256,9 +248,6 @@ bool game_apply_human_move(const Move& m) {
 
     if (check_terminal()) return true;
 
-    // If the engine moves next, kick off its search now so game_tick()
-    // doesn't have to wait for the next timeout. The engine's go() is
-    // non-blocking, so this is fast.
     if (engine_to_move_now() && !g_app.engine_thinking) {
         std::fprintf(stderr,
             "[CHESS-ENGINE] Starting engine search for %s (%d ms)...\n",
@@ -267,15 +256,12 @@ bool game_apply_human_move(const Move& m) {
         std::fflush(stderr);
         g_app.engine->set_position(g_app.board.to_fen().c_str());
         g_app.engine->go(g_app.think_ms);
-        g_app.engine_thinking = true;
+        g_app.engine_thinking = g_app.engine->is_thinking();
     }
     return true;
 }
 
 void game_tick() {
-    // 0) ЗАМОРОЗКА: якщо відкрито меню налаштувань — нічого не робимо.
-    //    Це зупиняє рушій у фоні (CPU/батарея) і запобігає випадковим
-    //    ходам у режимі EVE, поки користувач змінює параметри.
     if (g_app.settings_open) return;
 
     // 1) If the game is over, do nothing. The UI will show the result
@@ -329,8 +315,6 @@ bool game_undo() {
     if (g_history.empty()) return false;
     if (g_app.engine_thinking) game_stop_engine();
 
-    // У PvE відкочуємо одразу 2 ходи (бота і свій), щоб після
-    // Undo знову був хід людини. У PvP — лише 1 півхід.
     if (g_app.mode == MODE_PVE) {
         if (g_app.board.side_to_move() == g_app.human_side && g_history.size() >= 2) {
             auto e1 = g_history.back(); g_history.pop_back(); g_app.board.unmake(e1.m, e1.u);
@@ -353,8 +337,6 @@ bool game_undo() {
     g_app.selected_sq = -1;
     g_app.hint_from = g_app.hint_to = -1;
 
-    // Синхронізуємо FEN з рушієм, щоб наступний go() стартував
-    // з правильної позиції.
     if (g_app.engine) g_app.engine->set_position(g_app.board.to_fen().c_str());
     return true;
 }
@@ -362,10 +344,8 @@ bool game_undo() {
 void game_force_move() {
     if (g_app.result != GAME_PLAYING) return;
     if (g_app.engine_thinking) {
-        // Рушій вже думає — змусити його зупинитись і віддати найкращий хід.
         g_app.engine->stop();
     } else if (g_app.engine) {
-        // Хід людини — попросити рушій зробити хід за поточну сторону.
         g_app.engine->set_position(g_app.board.to_fen().c_str());
         g_app.engine->go(g_app.think_ms);
         g_app.engine_thinking = true;
@@ -374,71 +354,85 @@ void game_force_move() {
 
 void game_request_hint() {
     if (g_app.result != GAME_PLAYING) return;
-    if (!g_app.engine) return;
+    std::vector<Move> legal = g_app.board.legal_moves();
+    if (legal.empty()) return;
 
-    // Guard: якщо рушій зараз уже думає (типова ситуація у PvE одразу
-    // після ходу людини), запускати другий пошук заборонено — він би
-    // зупинив поточний і вкрав результат, що зламає черговість ходів.
-    // У такому разі показуємо лише fallback (перше взяття) і виходимо.
-    if (g_app.engine_thinking) {
-        std::vector<Move> legal = g_app.board.legal_moves();
-        if (legal.empty()) return;
-        Move best = legal.front();
-        for (const Move& lm : legal) {
-            if (lm.captured != 0) { best = lm; break; }
+    Move best = legal.front();
+    for (const Move& lm : legal) {
+        if (lm.captured != 0) { best = lm; break; }
+    }
+    g_app.hint_from = best.from;
+    g_app.hint_to   = best.to;
+}
+
+// Форматування ходу із символами шахових фігур
+static std::string format_move_figurine(const HistoryEntry& entry) {
+    const Move& m = entry.m;
+    if (m.is_castle) {
+        if (m.to == 6 || m.to == 62) return "O-O";
+        if (m.to == 2 || m.to == 58) return "O-O-O";
+    }
+    PieceColor c = piece_color(m.piece);
+    PieceType  t = piece_type(m.piece);
+    std::string s = "";
+
+    switch (t) {
+        case KNIGHT: s += (c == WHITE) ? "♘" : "♞"; break;
+        case BISHOP: s += (c == WHITE) ? "♗" : "♝"; break;
+        case ROOK:   s += (c == WHITE) ? "♖" : "♜"; break;
+        case QUEEN:  s += (c == WHITE) ? "♕" : "♛"; break;
+        case KING:   s += (c == WHITE) ? "♔" : "♚"; break;
+        default:     break; // Пішаки за стандартом SAN пишуться без значка (e4, d5)
+    }
+
+    if (m.captured != 0 || m.is_ep) {
+        if (t == PAWN) {
+            s += (char)('a' + sq_file(m.from));
         }
-        g_app.hint_from = best.from;
-        g_app.hint_to   = best.to;
-        return;
+        s += "x";
     }
-
-    // Синхронний «мікро-пошук» рушія на 250 мс. Синхронний — бо
-    // підказка мусить з'явитися миттєво при натисканні кнопки Hint,
-    // а game_tick() викликається лише раз на 50 мс із GTK main loop.
-    // Блокуємо main loop, але не більше ніж на 5 секунд (на випадок
-    // якщо рушій з якихось причин не поверне результат).
-    g_app.engine->set_position(g_app.board.to_fen().c_str());
-    g_app.engine->go(250);
-
-    const int HINT_BUDGET_MS   = 5000;
-    const int HINT_POLL_USLEEP = 10000;  // 10 мс
-    const int HINT_POLL_ITERS  = HINT_BUDGET_MS * 1000 / HINT_POLL_USLEEP;
-    int waited_iters = 0;
-    while (!g_app.engine->has_result() && waited_iters < HINT_POLL_ITERS) {
-        usleep(HINT_POLL_USLEEP);
-        waited_iters++;
-    }
-
-    if (!g_app.engine->has_result()) {
-        // Рушій не вклався — мовчки відміняємо пошук і показуємо
-        // fallback. Не валимо UI, бо кнопка Hint не критична.
-        g_app.engine->stop();
-        std::vector<Move> legal = g_app.board.legal_moves();
-        if (legal.empty()) return;
-        Move best = legal.front();
-        for (const Move& lm : legal) {
-            if (lm.captured != 0) { best = lm; break; }
+    s += sq_name(m.to);
+    
+    // Перетворення пішака (Promotion)
+    if (m.promotion != 0) {
+        PieceColor promo_c = piece_color(m.promotion);
+        PieceType  promo_t = piece_type(m.promotion);
+        s += "=";
+        switch (promo_t) {
+            case QUEEN:  s += (promo_c == WHITE) ? "♕" : "♛"; break;
+            case ROOK:   s += (promo_c == WHITE) ? "♖" : "♜"; break;
+            case BISHOP: s += (promo_c == WHITE) ? "♗" : "♝"; break;
+            case KNIGHT: s += (promo_c == WHITE) ? "♘" : "♞"; break;
+            default: break;
         }
-        g_app.hint_from = best.from;
-        g_app.hint_to   = best.to;
-        return;
+    }
+    return s;
+}
+
+std::string game_get_moves_log() {
+    if (g_history.empty()) return "Game started — White to move";
+
+    int total = (int)g_history.size();
+    int max_halfmoves = 24;
+    int start_idx = 0;
+    std::string res = "";
+
+    if (total > max_halfmoves) {
+        start_idx = total - max_halfmoves;
+        if (start_idx % 2 != 0) start_idx--;
+        res = "... ";
     }
 
-    Move m = g_app.engine->take_result();
-    if (m.from >= 0 && m.to >= 0) {
-        g_app.hint_from = m.from;
-        g_app.hint_to   = m.to;
-    } else {
-        // Рушій повернув невалідний хід (наприклад, MoveNone) — fallback.
-        std::vector<Move> legal = g_app.board.legal_moves();
-        if (legal.empty()) return;
-        Move best = legal.front();
-        for (const Move& lm : legal) {
-            if (lm.captured != 0) { best = lm; break; }
+    for (int i = start_idx; i < total; ++i) {
+        int move_num = (i / 2) + 1;
+        if (i % 2 == 0) {
+            if (!res.empty() && res != "... ") res += "   ";
+            res += std::to_string(move_num) + ". " + format_move_figurine(g_history[i]);
+        } else {
+            res += " " + format_move_figurine(g_history[i]);
         }
-        g_app.hint_from = best.from;
-        g_app.hint_to   = best.to;
     }
+    return res;
 }
 
 GameResult game_result() {

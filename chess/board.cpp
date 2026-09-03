@@ -446,7 +446,7 @@ UndoInfo Board::make(const Move& m) {
     squares[m.from] = 0;
     squares[m.to]   = m.promotion ? m.promotion : p;
 
-    // Update castling rights: king move or rook move from the corner.
+// Update castling rights: king move or rook move from the corner.
     if (piece_type(p) == KING) {
         if (side == WHITE) castling &= ~(CASTLE_WK | CASTLE_WQ);
         else               castling &= ~(CASTLE_BK | CASTLE_BQ);
@@ -456,8 +456,18 @@ UndoInfo Board::make(const Move& m) {
     if (m.from == 56 || m.to == 56) castling &= ~CASTLE_BQ;
     if (m.from == 63 || m.to == 63) castling &= ~CASTLE_BK;
 
-    // En-passant target square (only after a double-step).
-    ep_sq = m.is_double ? sq_make(sq_file(m.to), (sq_rank(m.from) + sq_rank(m.to)) / 2) : -1;
+    // ВАЖЛИВО ДЛЯ POLYGLOT: записуємо ep_sq у FEN ТІЛЬКИ якщо ворожий пішак
+    // стоїть на сусідній вертикалі і дійсно може взяти на проході.
+    bool ep_possible = false;
+    if (m.is_double) {
+        int victim_f = sq_file(m.to);
+        int victim_r = sq_rank(m.to);
+        PieceColor enemy = (PieceColor)(1 - side);
+        int enemy_pawn = make_piece(enemy, PAWN);
+        if (victim_f > 0 && squares[sq_make(victim_f - 1, victim_r)] == enemy_pawn) ep_possible = true;
+        if (victim_f < 7 && squares[sq_make(victim_f + 1, victim_r)] == enemy_pawn) ep_possible = true;
+    }
+    ep_sq = ep_possible ? sq_make(sq_file(m.to), (sq_rank(m.from) + sq_rank(m.to)) / 2) : -1;
 
     // Side to move / fullmove.
     if (side == BLACK) fullmove += 1;

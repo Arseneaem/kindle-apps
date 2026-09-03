@@ -88,6 +88,9 @@ void game_force_move();
 // підсвічування на дошці.
 void game_request_hint();
 
+// Повертає рядок з останніми ходами у стандартній шаховій нотації (SAN)
+std::string game_get_moves_log();
+
 // Current game outcome. Mirrors g_app.result but cached so callers
 // don't have to know about the AppState layout.
 GameResult game_result();

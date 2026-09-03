@@ -2,21 +2,6 @@
 // Copyright (C) 2026  AzaOne
 //
 // SPDX-License-Identifier: GPL-3.0-or-later
-//
-// Прямий інтерфейс до контролера EPDC через ioctl MXCFB_SEND_UPDATE
-// без додаткового програмного тротлінгу. Апаратний контролер i.MX6 EPDC
-// на Kindle вміє самостійно обробляти до 16 незалежних прямокутників
-// оновлення одночасно, тож кожне точкове invalidation з dirty-rect
-// підходу передається йому як окремий update_region. Це критично
-// важливо під час шахового ходу, коли redraw_board_move() поспіль
-// (в межах одного GTK tick) викликає оновлення декількох клітинок:
-// раніше стояв захисний 100мс тротлінг (скопійований з vncviewer, де
-// він обмежував потік кадрів відео 60 FPS) — він просто викидав усі
-// redraw-и, що приходили за 100мс, і клітинки залишалися старими.
-//
-// Без mmap, без ручних framebuffer-записів — це робить X11 / Xfbdev
-// під нами. Ми тільки кажемо EPDC-який прямокутник панелі оновити
-// і з яким waveform-режимом (A2 для partial, GC16 для full).
 
 #include "epdc.h"
 #include "app_state.h"
@@ -33,7 +18,8 @@
 #define WAVEFORM_MODE_AUTO 257
 #define WAVEFORM_MODE_GC16 2
 #define WAVEFORM_MODE_A2   1
-#define MXCFB_SEND_UPDATE _IOW('F', 0x2E, struct mxcfb_update_data)
+#define TEMP_USE_PAPYRUS   0x1001
+#define MXCFB_SEND_UPDATE  _IOW('F', 0x2E, struct mxcfb_update_data)
 
 struct mxcfb_rect {
     uint32_t top;
@@ -95,9 +81,6 @@ void epdc_cleanup() {
 }
 
 void epdc_hardware_refresh(int x, int y, int w, int h, int is_full) {
-    // 80мс тротлінг захищає контролер E-ink від колізій хвиль при
-    // серійних expose-event'ах (як у vncviewer). Повний refresh завжди
-    // проходить без затримки.
     uint64_t now = get_current_time_ms();
     if (!is_full && g_app.last_epdc_ms != 0 &&
         (now - g_app.last_epdc_ms < g_app.EPDC_MIN_INTERVAL_MS)) {
@@ -125,9 +108,9 @@ void epdc_hardware_refresh(int x, int y, int w, int h, int is_full) {
         upd.update_region.left   = x;
         upd.update_region.width  = w;
         upd.update_region.height = h;
-        upd.waveform_mode = is_full ? WAVEFORM_MODE_GC16 : WAVEFORM_MODE_A2;
+        upd.waveform_mode = is_full ? WAVEFORM_MODE_GC16 : WAVEFORM_MODE_AUTO;
         upd.update_mode   = is_full ? 1 : 0;
-        upd.temp          = 24;
+        upd.temp          = TEMP_USE_PAPYRUS;
         upd.flags         = 0;
 
         if (ioctl(fb_fd, MXCFB_SEND_UPDATE, &upd) == 0) {
