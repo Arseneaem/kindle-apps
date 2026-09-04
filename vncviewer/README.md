@@ -39,26 +39,65 @@ depends on. `main.cpp` is intentionally tiny — just the entry point.
 The binary is dynamically linked against libraries that are part of the
 Kindle firmware:
 
-- `libgtk-x11-2.0`
-- `libgdk-x11-2.0`
-- `libpango`
-- `libcairo`
-- `libfontconfig`
-- `libfreetype`
-- `libbz2`
-- `libglib-2.0`
-- `libz`
-- `libstdc++`
-- `libgcc_s`
-- `libc`
-- `libm`
-- `libpthread`
+- `libgtk-x11-2.0.so.0`
+- `libgdk-x11-2.0.so.0`
+- `libpangocairo-1.0.so.0`
+- `libatk-1.0.so.0`
+- `libgdk_pixbuf-2.0.so.0`
+- `libpangoft2-1.0.so.0`
+- `libpango-1.0.so.0`
+- `libgio-2.0.so.0`
+- `libgobject-2.0.so.0`
+- `libcairo.so.2`
+- `libfontconfig.so.1`
+- `libfreetype.so.6`
+- `libbz2.so.1.0`
+- `libglib-2.0.so.0`
+- `libz.so.1`
+- `libstdc++.so.6`
+- `libm.so.6`
+- `libgcc_s.so.1`
+- `libpthread.so.0`
+- `libc.so.6`
+- `ld-linux.so.3`
 
-If you see `error while loading shared libraries: libfoo.so.N`, that
-lib is missing from the firmware — open an issue.
+Run `make info` inside `vncviewer/` to see the actual `readelf -d`
+output for your build. If you see `error while loading shared
+libraries: libfoo.so.N`, that lib is missing from the firmware — open
+an issue.
 
 `libvncclient` is **statically linked** into `vncviewer`, so no extra
 `.so` is needed on the device.
+
+## UI
+
+### Floating ☰ button
+
+A draggable 70×70 rounded white button in the top-left corner opens
+the settings menu. The button auto-hides after **10 seconds of
+inactivity**; any tap on the screen wakes it back up. Drag it to any
+corner of the screen and the position is persisted to `settings.cfg`.
+
+### Settings menu
+
+Tap the floating button to open a centered modal box with six rows
+(76 px tall, 22 px bold label, 12 px row spacing):
+
+1. **Connect / Connected (Reconnect)** — open or re-open the VNC
+   session using the current `host:port` and password.
+2. **Mode** — `Fast (A2)` vs `Quality (GC16)`. Fast uses the A2
+   partial-update waveform for every frame; Quality forces a full
+   GC16 flash per frame (slower but no ghosting).
+3. **Contrast** — cycles through the dithering modes defined in
+   `filters.h`: Turbo 1-Bit, Light Boost, Dark Boost, Invert,
+   Atkinson, Floyd-Steinberg, Bayer 4×4, Bayer 8×8, Halftone,
+   Normal.
+4. **Rotate** — cycles 90° → 270° → 0° → 180°.
+5. **Refresh Screen** — forces a full GC16 e-ink refresh.
+6. **Exit** — saves settings and quits.
+
+The ✕ button in the top-right of the menu closes it without changing
+anything; tapping outside the box does the same.
 
 ## Connecting to a VNC server
 
@@ -72,4 +111,29 @@ vncviewer-kindlepw2 [host] [port] [password]
 `[host]`, `[port]`, and `[password]` are optional CLI args. With no
 args, the app uses whatever its settings file says
 (`settings.cfg` next to the binary, on first run it falls back to
-`127.0.0.1:5900`).
+`127.0.0.1:5900` with an empty password).
+
+CLI args are not persisted — only the values written to `settings.cfg`
+survive across runs. The file holds five keys: `rotation`,
+`fast_mode`, `contrast_mode`, `btn_ux`, `btn_uy`. To target a
+different server permanently, run with CLI args once, then edit
+`settings.cfg` by hand (or extend `config.cpp` to persist them).
+
+## KUAL packaging
+
+`kual/menu.json` is the dynamic JSON menu used by modern KUAL. It
+hard-codes the launch arguments inside the `exec` field — by default
+`./vncviewer-kindlepw2 192.168.1.100 5900` (no password). To launch
+against a different host, edit `menu.json` and re-run `make kual`.
+
+`make -C vncviewer kual` produces
+`vncviewer/dist/vncviewer-kindlepw2.zip` containing `config.xml`,
+`menu.json`, and the binary. Copy the unzipped contents into
+`/mnt/us/extensions/` on the Kindle.
+
+## License
+
+Source files (`main.cpp`, `app_state.*`, `config.*`, `epdc.*`,
+`filters.*`, `vnc_client.*`, `ui_renderer.*`) are released under the
+**GNU General Public License v3 or later**. See `LICENSE` at the
+repo root for the SPDX header and full terms.

@@ -68,6 +68,18 @@ in a `std::thread` driven by a 50 ms GTK timeout (`on_game_tick` →
 to the engine via the public `engine::` C++ namespace (search,
 trans_alloc, square_init, board_from_fen, …) — no fork, no UCI pipe.
 
+## Opening book (PolyGlot)
+
+A ~503 KB PolyGlot-format opening book (`book.bin`, ~31 000 positions)
+ships next to the binary and inside the KUAL .zip. The engine probes
+the book first; on a hit it replies instantly without burning the
+think_ms budget, which is what makes the first 8–10 plies feel snappy
+on the Kindle. The book path is resolved in this order
+(`engine_gnuchess.cpp`): `./book.bin`, then the binary's own
+directory, then a couple of KUAL layouts. Missing book is not fatal —
+`book_open()` leaves `BookFile=NULL` and the engine falls through to
+a normal `go(N)` search.
+
 `gnuchess_stubs.cpp` provides the two symbols (`pipefd_a2e*`,
 `operator delete(void*, std::size_t)`) that the archive still
 references but we deliberately don't link. They are stubbed because:
@@ -120,22 +132,31 @@ mandatory.
 The binary is dynamically linked against libraries that are part of
 the Kindle firmware:
 
-- `libgtk-x11-2.0`
-- `libgdk-x11-2.0`
-- `libpango`
-- `libcairo`
-- `libfontconfig`
-- `libfreetype`
-- `libbz2`
-- `libglib-2.0`
-- `libstdc++`
-- `libpthread`
-- `librt`
-- `libm`
-- `libc`
+- `libgtk-x11-2.0.so.0`
+- `libgdk-x11-2.0.so.0`
+- `libpangocairo-1.0.so.0`
+- `libatk-1.0.so.0`
+- `libgdk_pixbuf-2.0.so.0`
+- `libpangoft2-1.0.so.0`
+- `libpango-1.0.so.0`
+- `libgio-2.0.so.0`
+- `libgobject-2.0.so.0`
+- `libcairo.so.2`
+- `libfontconfig.so.1`
+- `libfreetype.so.6`
+- `libbz2.so.1.0`
+- `libglib-2.0.so.0`
+- `libpthread.so.0`
+- `librt.so.1`
+- `libstdc++.so.6`
+- `libm.so.6`
+- `libgcc_s.so.1`
+- `libc.so.6`
+- `ld-linux.so.3`
 
-The `libgnuchess.a` symbols are linked statically into the binary —
-no `libgnuchess.so` is required at runtime.
+Run `make info` inside `chess/` to see the actual `readelf -d` output
+for your build. If you see `error while loading shared libraries:
+libfoo.so.N`, that lib is missing from the firmware — open an issue.
 
 ### Via KUAL (recommended)
 

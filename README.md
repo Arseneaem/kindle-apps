@@ -8,7 +8,7 @@ Currently shipping:
 
 - [`vncviewer/`](vncviewer/) — VNC viewer with E-ink hardware acceleration.
 - [`hello-world/`](hello-world/) — minimal cross-compile smoke test (no external libs).
-- [`chess/`](chess/) — chess app with on-device AI (GNU Chess, statically linked).
+- [`chess/`](chess/) — chess app with on-device AI (GNU Chess, statically linked) and a bundled PolyGlot opening book.
 
 ## Supported hardware
 
@@ -44,10 +44,12 @@ more useful.
 ├── gnuchess/                    ← cloned on demand by build-gnuchess.mk
 ├── patches/                     ← frozen local diffs applied on top of cloned engines
 │   └── gnuchess-*.patch         (e.g. config.h.in, board.cpp)
-├── tools/
-│   ├── setup-kindle-sdk.sh      ← wrapper around gen-sdk.sh — injects local toolchain path
-│   ├── build-libvncclient.mk    ← fragment apps include when they need libvncclient.a
-│   └── build-gnuchess.mk        ← fragment for building libgnuchess.a (clones + patches source on first run)
+ ├── tools/
+ │   ├── Makefile.toolchain.inc  ← top-level convenience targets (download-toolchain,
+ │   │                              setup-sdk, setup-all-sdks)
+ │   ├── setup-kindle-sdk.sh     ← wrapper around gen-sdk.sh — injects local toolchain path
+ │   ├── build-libvncclient.mk   ← fragment apps include when they need libvncclient.a
+ │   └── build-gnuchess.mk       ← fragment for building libgnuchess.a (clones + patches source on first run)
 └── <app>/                       ← one folder per app
     ├── main.cpp
     ├── Makefile                 ← 3 lines: APP_NAME, SRC, optional PKGS, then include ../Makefile.kindle.inc
@@ -120,6 +122,13 @@ make setup-sdk KINDLE_TARGET=kindlehf
 `make setup-sdk` calls `tools/setup-kindle-sdk.sh`, which wraps the upstream `kindle-sdk/gen-sdk.sh` and passes it the local toolchain path. The upstream script is **unmodified** — `git submodule update` always works cleanly.
 
 After each run, the script prints the path to `meson-crosscompile.txt` — that's a sanity check that the sysroot is in place.
+
+To set up every downloaded target in one shot, use the convenience
+target:
+
+```bash
+make setup-all-sdks   # setup-sdk for each KINDLE_TARGET that already has a toolchain
+```
 
 ### 4. Build static `libvncclient` into each sysroot (one-time per target, only for `vncviewer`)
 
@@ -263,6 +272,12 @@ vncviewer/
 
 `config.xml` and `menu.json` are byte-for-byte the files KUAL expects — see the [KUAL documentation](https://www.mobileread.com/forums/showthread.php?t=225030) for the full schema. `menu.json` is the dynamic, JSON-based menu introduced in modern KUAL.
 
+Apps can override the generic `kual` target to ship extra files.
+`chess/` does this: the bundled PolyGlot opening book (`book.bin`,
+~503 KB, ~31 000 positions) is copied into `dist/chess/` next to the
+binary so the engine can load it via `./book.bin` on first move. Without
+it the engine falls back to a normal search — slower but functional.
+
 To build just the package:
 
 ```sh
@@ -315,10 +330,10 @@ find . -type f -name '*.pc' -exec sed -i "s|<old-absolute-path>|<new-absolute-pa
 
 ## License
 
-Application code (`vncviewer/`, `chess/`, build tooling) is released under the
-**GNU General Public License v3 or later**. See [`LICENSE`](LICENSE) for
-the SPDX header and full terms. See [`AUTHORS.md`](AUTHORS.md) for the
-list of contributors.
+Application code (`vncviewer/`, `chess/`, `hello-world/`, build tooling)
+is released under the **GNU General Public License v3 or later**. See
+[`LICENSE`](LICENSE) for the SPDX header and full terms. See
+[`AUTHORS.md`](AUTHORS.md) for the list of contributors.
 
 Prebuilt koxtoolchain binaries are © KOReader contributors, distributed
 under their own terms. The `kindle-sdk/` submodule is © its upstream
