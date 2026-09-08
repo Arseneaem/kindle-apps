@@ -44,7 +44,11 @@ struct AppState {
     unsigned char* render_buffer = NULL;
     guint vnc_timer_id = 0;
 
-    int rotation = 90;
+#ifdef HOST_BUILD
+    int rotation = 0;   // На ПК екран вже горизонтальний
+#else
+    int rotation = 90;  // На Kindle повертаємо 1072x1448 у ландшафт
+#endif
     int is_ready = 0;
 
     // UI & Menu States

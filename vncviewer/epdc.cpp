@@ -9,11 +9,44 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/time.h>
+
+#ifdef HOST_BUILD
+
+static int fb_width = 700;
+static int fb_height = 900;
+
+int epdc_get_fb_width()  { return fb_width; }
+int epdc_get_fb_height() { return fb_height; }
+
+uint64_t get_current_time_ms() {
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return (uint64_t)tv.tv_sec * 1000 + (uint64_t)tv.tv_usec / 1000;
+}
+
+void epdc_init() {
+    TRACE("Running on HOST PC (EPDC disabled, canvas: %dx%d)", fb_width, fb_height);
+}
+
+void epdc_cleanup() {}
+
+void epdc_hardware_refresh(int /*x*/, int /*y*/, int /*w*/, int /*h*/, int /*is_full*/) {
+    // На хості X11/GTK автоматично малюють буфер, апаратні хвилі E-ink не потрібні
+}
+
+void hardware_refresh_full() {
+    TRACE("Host: Requesting fresh full VNC frame...");
+    request_vnc_full_update();
+    g_app.partial_frame_counter = 0;
+}
+
+#else
+
 #include <algorithm>
 #include <unistd.h>
 #include <fcntl.h>
 #include <sys/ioctl.h>
-#include <sys/time.h>
 #include <linux/fb.h>
 
 #define WAVEFORM_MODE_AUTO 257
@@ -127,3 +160,5 @@ void hardware_refresh_full() {
     epdc_hardware_refresh(0, 0, fb_width, fb_height, 1);
     g_app.partial_frame_counter = 0;
 }
+
+#endif

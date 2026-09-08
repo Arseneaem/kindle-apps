@@ -53,10 +53,13 @@ ifeq ($(KINDLE_TARGET),host)
   LDFLAGS    = $(ARCH_FLAGS) $(EXTRA_LDFLAGS)
   PKG_CONFIG := pkg-config
 
+  # Дозволяємо pkg-config шукати як у системі, так і в локальному .host-prefix
+  export PKG_CONFIG_PATH := $(PROJECT_ROOT)/.host-prefix/lib/pkgconfig:$(PROJECT_ROOT)/.host-prefix/lib64/pkgconfig:$(PKG_CONFIG_PATH)
+
   # Системні бібліотеки через хостовий pkg-config
   ifneq ($(PKGS),)
-    PKG_CFLAGS := $(shell $(PKG_CONFIG) --cflags $(PKGS))
-    PKG_LIBS   := $(shell $(PKG_CONFIG) --libs $(PKGS))
+    PKG_CFLAGS := $(shell PKG_CONFIG_PATH="$(PKG_CONFIG_PATH)" $(PKG_CONFIG) --cflags $(PKGS))
+    PKG_LIBS   := $(shell PKG_CONFIG_PATH="$(PKG_CONFIG_PATH)" $(PKG_CONFIG) --libs $(PKGS))
     CXXFLAGS   += $(PKG_CFLAGS)
     CFLAGS     += $(PKG_CFLAGS)
     LIBS       += $(PKG_LIBS)

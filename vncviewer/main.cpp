@@ -59,8 +59,14 @@ int main(int argc, char** argv) {
     epdc_init();
 
     g_app.main_window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+#ifdef HOST_BUILD
+    gtk_window_set_title(GTK_WINDOW(g_app.main_window), "Kindle VNC Viewer (Host Dev)");
+    gtk_window_set_default_size(GTK_WINDOW(g_app.main_window), 700, 900);
+    gtk_window_set_position(GTK_WINDOW(g_app.main_window), GTK_WIN_POS_CENTER);
+#else
     gtk_window_set_title(GTK_WINDOW(g_app.main_window), KINDLE_APP_TITLE);
     gtk_window_fullscreen(GTK_WINDOW(g_app.main_window));
+#endif
 
     g_app.da = gtk_drawing_area_new();
     gtk_widget_set_can_focus(g_app.da, FALSE);

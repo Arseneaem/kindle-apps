@@ -23,7 +23,7 @@
 # directory and appending its name here.
 APPS := hello-world vncviewer chess
 
-.PHONY: all $(APPS) clean all-targets help host build-gnuchess-host
+.PHONY: all $(APPS) clean all-targets help host build-gnuchess-host build-libvncclient-host
 
 # `make` with no arg builds every app. This MUST be defined before the
 # toolchain include — otherwise make picks download-toolchain (the first
@@ -36,6 +36,9 @@ host:
 
 build-gnuchess-host:
 	$(MAKE) -C chess build-gnuchess KINDLE_TARGET=host
+
+build-libvncclient-host:
+	$(MAKE) -C vncviewer build-libvncclient KINDLE_TARGET=host
 
 # Toolchain / SDK plumbing — defined in tools/Makefile.toolchain.inc,
 # works directly here (no `make -C` hop into a per-app dir).
@@ -69,6 +72,7 @@ help:
 	@echo "  make                                Build all apps for KINDLE_TARGET (default: $(KINDLE_TARGET))"
 	@echo "  make host                           Build chess for host (Linux PC)"
 	@echo "  make build-gnuchess-host            Build GNU Chess for host"
+	@echo "  make build-libvncclient-host        Build libvncclient for host"
 	@echo "  make <app>                          Build one app"
 	@echo "  make KINDLE_TARGET=<t> <app>        Build app for a specific Kindle target"
 	@echo "  make chess                          Build chess (links GNU Chess)"
