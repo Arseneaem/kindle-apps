@@ -119,6 +119,36 @@ survive across runs. The file holds five keys: `rotation`,
 different server permanently, run with CLI args once, then edit
 `settings.cfg` by hand (or extend `config.cpp` to persist them).
 
+## Host build (Linux PC / x86_64)
+
+To test contrast filters, dithering algorithms, drag behavior, and RFB protocol interactions on a desktop computer without uploading to a Kindle:
+
+```bash
+# 1. Build static libvncclient locally into .host-prefix/ (or use system package)
+make build-libvncclient KINDLE_TARGET=host
+
+# 2. Build the viewer
+make KINDLE_TARGET=host
+
+# 3. Run against any local or network VNC server
+./vncviewer-host 127.0.0.1 5900
+```
+
+Or from the repository root:
+
+```bash
+make build-libvncclient-host
+make -C vncviewer KINDLE_TARGET=host
+./vncviewer/vncviewer-host 127.0.0.1 5900
+```
+
+On the host:
+- E-ink hardware refreshes (`ioctl` and `eips`) are stubbed out as no-ops (`-DHOST_BUILD`), relying on GTK2/X11 to paint frames directly.
+- Opens in a centered 700×900 window (`Kindle VNC Viewer (Host Dev)`).
+- Default `rotation` is set to `0` (native desktop landscape) rather than the Kindle's 90° orientation.
+- `libvncclient.a` compiles into `.host-prefix/` without root privileges, and is automatically picked up via `pkg-config`.
+- Allows testing all 10 dithering modes (Turbo 1-Bit, Atkinson, Floyd-Steinberg, Bayer, etc.) and dragging the floating `[ ☰ ]` button with a mouse.
+
 ## KUAL packaging
 
 `kual/menu.json` is the dynamic JSON menu used by modern KUAL. It

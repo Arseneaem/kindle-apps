@@ -127,6 +127,30 @@ make clean-gnuchess   # delete libgnuchess.a, headers, build dir
 The Kindle doesn't ship a chess engine, so the static link is
 mandatory.
 
+### Host build (Linux PC / x86_64)
+
+For UI development and engine testing on the desktop without uploading to the Kindle:
+
+```bash
+make build-gnuchess KINDLE_TARGET=host   # builds gnuchess/build-host/libgnuchess.a via host g++
+make KINDLE_TARGET=host                  # produces chess-host
+./chess-host
+```
+
+Or from the repository root:
+
+```bash
+make build-gnuchess-host
+make host
+./chess/chess-host
+```
+
+On the host:
+- E-ink hardware refresh (`ioctl` and `eips`) is compiled out (`-DHOST_BUILD`), so the UI renders smoothly via standard GTK2/X11 without lag or flashing.
+- Spawns a centered 600×850 window (`Kindle Chess (Host Dev)`) where the entire board, player cards, move list, and bottom toolbar fit standard 1080p displays.
+- Links against the system C++ runtime and the locally built `gnuchess/build-host/libgnuchess.a` without requiring `sudo`.
+- Instantly probes the bundled PolyGlot book (`./book.bin`).
+
 ## Running on a Kindle
 
 The binary is dynamically linked against libraries that are part of

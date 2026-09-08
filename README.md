@@ -39,6 +39,7 @@ more useful.
 │   ├── kindle5/                 (Kindle 4 / Touch / PW1)
 │   ├── kindlehf/                (any Kindle on FW >= 5.16.3)
 │   └── kindlepw2/               (PW2 / PW3 / … on FW < 5.16.3)
+├── .host-prefix/                ← local prefix for host libraries (libvncclient.a)
 ├── kindle-sdk/                  ← Kindle SDK submodule (upstream, unmodified)
 ├── libvncserver/                ← cloned on demand by build-libvncclient.mk
 ├── gnuchess/                    ← cloned on demand by build-gnuchess.mk
@@ -204,7 +205,38 @@ make clean
 make help
 ```
 
-Output binary is named `<app>-<target>` (e.g. `vncviewer-kindlepw2`, `hello-world-kindlepw2`, `chess-kindlepw2`) so you can build all targets side by side without overwriting each other.
+Output binary is named `<app>-<target>` (e.g. `vncviewer-kindlepw2`, `hello-world-kindlepw2`, `chess-kindlepw2`, or `<app>-host` for host builds) so you can build all targets side by side without overwriting each other.
+
+### Host build (Linux PC / x86_64 development)
+
+To iterate on UI design, test dithering algorithms, or debug the chess engine on a PC without uploading to a Kindle device every time, you can build and run applications natively on your Linux host:
+
+```bash
+# Prerequisites (Debian / Ubuntu / Linux Mint)
+sudo apt install build-essential libgtk2.0-dev libpango1.0-dev libcairo2-dev pkg-config
+
+# Prerequisites (Arch Linux)
+sudo pacman -S gtk2 pango cairo pkgconf
+
+# Prerequisites (Fedora)
+sudo dnf install gtk2-devel pango-devel cairo-devel
+```
+
+- **GNU Chess (`chess`)**:
+  ```bash
+  make build-gnuchess-host   # builds gnuchess/build-host/libgnuchess.a via host g++
+  make host                  # compiles chess/chess-host
+  ./chess/chess-host
+  ```
+  Runs in a centered 600×850 window with EPDC hardware refresh calls stubbed out as no-ops, instantly loading `./chess/book.bin`.
+
+- **VNC Viewer (`vncviewer`)**:
+  ```bash
+  make build-libvncclient-host  # compiles static libvncclient into .host-prefix/ without sudo
+  make -C vncviewer KINDLE_TARGET=host
+  ./vncviewer/vncviewer-host 127.0.0.1 5900
+  ```
+  Runs in a 700×900 window with `rotation = 0` (native desktop landscape), allowing full mouse interaction with the floating `[ ☰ ]` button, menu, and contrast modes.
 
 ### Adding a new app
 
@@ -244,6 +276,7 @@ The binary uses dynamic linking against libraries that are part of the Kindle fi
 
 | Target | Devices | glibc | x11? | GTK2? | Notes |
 |---|---|---|---|---|---|
+| `host`      | Linux PC (x86_64 desktop)    | host    | yes | yes | **Dev target.** No-op EPDC, windowed mode. |
 | `kindle`    | Kindle 2 / DX / DXg / 3     | old     | no | no  | Not currently used by `vncviewer`. |
 | `kindle5`   | Kindle 4 / Touch / PW1       | 2.5     | limited | yes | Old kernel, soft-float. |
 | `kindlehf`  | Anything on FW ≥ 5.16.3      | newer   | yes | yes | Hard-float ABI (`-mfloat-abi=hard`). |
