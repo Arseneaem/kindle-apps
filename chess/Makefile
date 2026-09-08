@@ -75,5 +75,11 @@ kual: $(APP_BIN)
 # libstdc++.a first, the runtime symbols get pulled into the link
 # *before* libgnuchess.a is scanned, so any gnuchess TUs that need
 # them (e.g. engine/posix.cpp using std::mutex) link cleanly.
-EXTRA_LDFLAGS := -L$(SYSROOT)/usr/lib -L$(SYSROOT)/lib
-EXTRA_LIBS    := $(SYSROOT)/lib/libstdc++.a -lm -lpthread -lrt $(SYSROOT)/usr/lib/libgnuchess.a
+ifeq ($(KINDLE_TARGET),host)
+  CXXFLAGS      += -I$(GC_BUILD_DIR)/include
+  EXTRA_LDFLAGS := -L$(GC_BUILD_DIR)
+  EXTRA_LIBS    := $(GC_LIB) -lm -lpthread -lrt
+else
+  EXTRA_LDFLAGS := -L$(SYSROOT)/usr/lib -L$(SYSROOT)/lib
+  EXTRA_LIBS    := $(SYSROOT)/lib/libstdc++.a -lm -lpthread -lrt $(SYSROOT)/usr/lib/libgnuchess.a
+endif

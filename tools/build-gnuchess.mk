@@ -4,9 +4,16 @@
 
 # --- Paths ----------------------------------------------------------------
 GC_DIR        := $(PROJECT_ROOT)/gnuchess
-GC_BUILD_DIR  := $(GC_DIR)/build-$(KINDLE_TARGET)
-GC_LIB        := $(SYSROOT)/usr/lib/libgnuchess.a
-GC_INC_DST    := $(SYSROOT)/usr/include/gnuchess
+
+ifeq ($(KINDLE_TARGET),host)
+  GC_BUILD_DIR  := $(GC_DIR)/build-host
+  GC_LIB        := $(GC_BUILD_DIR)/libgnuchess.a
+  GC_INC_DST    := $(GC_BUILD_DIR)/include/gnuchess
+else
+  GC_BUILD_DIR  := $(GC_DIR)/build-$(KINDLE_TARGET)
+  GC_LIB        := $(SYSROOT)/usr/lib/libgnuchess.a
+  GC_INC_DST    := $(SYSROOT)/usr/include/gnuchess
+endif
 
 # --- GNU Chess source file list ------------------------------------------
 GC_ENGINE_SRC := $(GC_DIR)/src/engine/attack.cpp \
@@ -83,15 +90,21 @@ $(GC_DIR)/.gc_patches_applied: $(GC_DIR)/src/engine/search.h $(GC_PATCHES)
 
 # --- Install headers ------------------------------------------------------
 $(GC_INC_DST)/search.h: $(GC_DIR)/src/engine/search.h $(GC_DIR)/.gc_patches_applied
+ifneq ($(KINDLE_TARGET),host)
 	@chmod -R u+w $(SYSROOT) 2>/dev/null || true
+endif
 	@mkdir -p $(GC_INC_DST)
 	@cp $(GC_DIR)/src/engine/*.h $(GC_INC_DST)/ 2>/dev/null || true
 	@touch $@
 
 # --- Build + archive ------------------------------------------------------
 $(GC_BUILD_DIR)/config.h: $(GC_DIR)/src/engine/search.h $(GC_DIR)/.gc_patches_applied
-	@echo "==> GNU Chess: generating config.h via configure (host-side)"
+	@echo "==> GNU Chess: generating config.h via configure"
+ifeq ($(KINDLE_TARGET),host)
+	@cd $(GC_DIR) && test -f config.h || (autoreconf -i 2>/dev/null && ./configure >/dev/null 2>&1) || true
+else
 	@cd $(GC_DIR) && test -f config.h || (autoreconf -i 2>/dev/null && ./configure --host=$(KINDLE_TARGET) >/dev/null 2>&1) || true
+endif
 	@mkdir -p $(GC_BUILD_DIR)
 	@cp $(GC_DIR)/config.h $(GC_BUILD_DIR)/config.h 2>/dev/null || true
 	@touch $(GC_BUILD_DIR)/config.h

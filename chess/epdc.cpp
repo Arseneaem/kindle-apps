@@ -15,6 +15,38 @@
 #include <sys/time.h>
 #include <linux/fb.h>
 
+#ifdef HOST_BUILD
+
+// --- Host (Desktop PC) Stubs ---
+static int fb_width = 600;
+static int fb_height = 850;
+
+int epdc_get_fb_width()  { return fb_width; }
+int epdc_get_fb_height() { return fb_height; }
+
+uint64_t get_current_time_ms() {
+    struct timeval tv;
+    gettimeofday(&tv, NULL);
+    return (uint64_t)tv.tv_sec * 1000 + (uint64_t)tv.tv_usec / 1000;
+}
+
+void epdc_init() {
+    fprintf(stderr, "[chess] Running on HOST (EPDC disabled, window: %dx%d)\n", fb_width, fb_height);
+}
+
+void epdc_cleanup() {}
+
+void epdc_hardware_refresh(int /*x*/, int /*y*/, int /*w*/, int /*h*/, int /*is_full*/) {
+    // На хості нічого не робимо: GTK2 / Cairo самостійно малюють у буфер X11/Wayland.
+}
+
+void hardware_refresh_full() {
+    fprintf(stderr, "[chess] Full refresh triggered (no-op on host)\n");
+}
+
+#else
+
+// --- Original Kindle EPDC implementation ---
 #define WAVEFORM_MODE_AUTO 257
 #define WAVEFORM_MODE_GC16 2
 #define WAVEFORM_MODE_A2   1
@@ -130,3 +162,5 @@ void hardware_refresh_full() {
     epdc_hardware_refresh(0, 0, fb_width, fb_height, 1);
     g_app.partial_counter = 0;
 }
+
+#endif

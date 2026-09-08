@@ -94,8 +94,15 @@ int main(int argc, char** argv) {
     // can paint the full screen ourselves. This is the single most
     // important line in the whole program.
     g_app.main_window = gtk_window_new(GTK_WINDOW_TOPLEVEL);
+
+#ifdef HOST_BUILD
+    gtk_window_set_title(GTK_WINDOW(g_app.main_window), "Kindle Chess (Host Dev)");
+    gtk_window_set_default_size(GTK_WINDOW(g_app.main_window), 600, 850);
+    gtk_window_set_position(GTK_WINDOW(g_app.main_window), GTK_WIN_POS_CENTER);
+#else
     gtk_window_set_title(GTK_WINDOW(g_app.main_window), KINDLE_APP_TITLE);
     gtk_window_fullscreen(GTK_WINDOW(g_app.main_window));
+#endif
 
     // CRITICAL: tell GTK the drawing area wants the full framebuffer
     // size BEFORE the first expose. Without this, GTK's default
