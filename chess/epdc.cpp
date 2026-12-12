@@ -47,10 +47,11 @@ void hardware_refresh_full() {
 #else
 
 // --- Original Kindle EPDC implementation ---
-#define WAVEFORM_MODE_AUTO 257
-#define WAVEFORM_MODE_GC16 2
-#define WAVEFORM_MODE_A2   1
-#define TEMP_USE_PAPYRUS   0x1001
+#define WAVEFORM_MODE_AUTO      257
+#define WAVEFORM_MODE_GC16      2
+#define WAVEFORM_MODE_DU        1
+#define WAVEFORM_MODE_GC16_FAST 3
+#define TEMP_USE_PAPYRUS        0x1001
 #define MXCFB_SEND_UPDATE  _IOW('F', 0x2E, struct mxcfb_update_data)
 
 struct mxcfb_rect {
@@ -72,10 +73,15 @@ struct mxcfb_update_data {
     uint32_t waveform_mode;
     uint32_t update_mode;
     uint32_t update_marker;
+    uint32_t hist_bw_waveform_mode;
+    uint32_t hist_gray_waveform_mode;
     int temp;
     unsigned int flags;
     struct mxcfb_alt_buffer_data alt_buffer_data;
 };
+
+static_assert(sizeof(struct mxcfb_update_data) == 72,
+              "KT2 EPDC update structure must be 72 bytes");
 
 static int fb_fd = -1;
 static int fb_width = 1072;
@@ -142,6 +148,8 @@ void epdc_hardware_refresh(int x, int y, int w, int h, int is_full) {
         upd.update_region.height = h;
         upd.waveform_mode = is_full ? WAVEFORM_MODE_GC16 : WAVEFORM_MODE_AUTO;
         upd.update_mode   = is_full ? 1 : 0;
+        upd.hist_bw_waveform_mode = WAVEFORM_MODE_DU;
+        upd.hist_gray_waveform_mode = is_full ? WAVEFORM_MODE_GC16 : WAVEFORM_MODE_GC16_FAST;
         upd.temp          = TEMP_USE_PAPYRUS;
         upd.flags         = 0;
 
